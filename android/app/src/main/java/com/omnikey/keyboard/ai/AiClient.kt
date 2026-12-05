@@ -1,0 +1,94 @@
+package com.omnikey.keyboard.ai
+
+import com.omnikey.keyboard.Prefs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * Talks to your own Ollama server (default) or any OpenAI-compatible API.
+ * Nothing is sent anywhere unless you set a server address in OmniKey settings.
+ */
+class AiClient(private val prefs: Prefs) {
+
+    class AiException(message: String) : Exception(message)
+
+    enum class Action(val label: String, val instruction: String) {
+        FIX("✅ Fix grammar", "Fix spelling, grammar and punctuation. Keep the same language, meaning and tone."),
+        REWRITE("✍️ Rewrite", "Rewrite the text so it reads clearly and naturally. Keep the same language and meaning."),
+        FORMAL("🎩 Formal", "Rewrite the text in a polite, professional tone. Keep the same language."),
+        CASUAL("😎 Casual", "Rewrite the text in a relaxed, friendly tone. Keep the same language."),
+        SHORTER("✂️ Shorter", "Make the text shorter and more to the point. Keep the same language."),
+        LONGER("➕ Longer", "Expand the text with a little more detail. Keep the same language."),
+        EMOJI("😀 Add emoji", "Add a few fitting emoji to the text without changing the words. Keep the same language."),
+        REPLY("💬 Reply", "Write a short, natural reply to this message, in the same language as the message."),
+    }
+
+    val isConfigured get() = prefs.aiUrl.isNotEmpty()
+
+    suspend fun run(action: Action, text: String) = complete(action.instruction, text)
+
+    suspend fun translate(text: String, target: String) =
+        complete("Translate the text into $target. Keep names, emoji and formatting.", text)
+
+    suspend fun custom(instruction: String, text: String): String =
+        if (text.isBlank()) complete("Write what the user asks for. Keep it ready to send.", instruction)
+        else complete(instruction, text)
+
+    private suspend fun complete(instruction: String, text: String): String = withContext(Dispatchers.IO) {
+        if (!isConfigured) throw AiException("Add your AI server in OmniKey settings first.")
+        val system = "You are a writing assistant inside a phone keyboard. $instruction " +
+            "Reply with only the resulting text: no quotes, no explanations, no preamble."
+        val messages = JSONArray()
+            .put(JSONObject().put("role", "system").put("content", system))
+            .put(JSONObject().put("role", "user").put("content", text))
+
+        val base = prefs.aiUrl
+        val openAi = prefs.aiProvider == "openai"
+        val endpoint = if (openAi) {
+            if (base.endsWith("/v1")) "$base/chat/completions" else "$base/v1/chat/completions"
+        } else "$base/api/chat"
+
+        val body = JSONObject().put("model", prefs.aiModel).put("messages", messages).put("stream", false)
+        if (openAi) body.put("temperature", 0.4) else body.put("options", JSONObject().put("temperature", 0.4))
+
+        val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 15_000
+            readTimeout = 120_000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json")
+            if (prefs.aiKey.isNotEmpty()) setRequestProperty("Authorization", "Bearer ${prefs.aiKey}")
+        }
+        try {
+            conn.outputStream.use { it.write(body.toString().toByteArray()) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val resp = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) throw AiException("Server answered $code: ${resp.take(160)}")
+            val json = JSONObject(resp)
+            val out = if (openAi) {
+                json.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
+            } else {
+                json.getJSONObject("message").getString("content")
+            }
+            cleanup(out)
+        } catch (e: AiException) {
+            throw e
+        } catch (e: Exception) {
+            throw AiException("Couldn't reach the AI server (${e.javaClass.simpleName}). Check the address in settings.")
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun cleanup(s: String): String {
+        // Drop <think> blocks from reasoning models and stray wrapping quotes.
+        var t = s.replace(Regex("(?s)<think>.*?</think>"), "").trim()
+        if (t.length > 1 && t.startsWith("\"") && t.endsWith("\"")) t = t.substring(1, t.length - 1)
+        return t.trim()
+    }
+}

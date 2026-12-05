@@ -1,0 +1,401 @@
+package com.omnikey.keyboard.keyboard
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PointF
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.os.Handler
+import android.os.Looper
+import android.view.MotionEvent
+import android.view.View
+import androidx.core.graphics.ColorUtils
+import com.omnikey.keyboard.theme.KeyboardTheme
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+
+enum class ShiftState { OFF, ON, LOCKED }
+
+/**
+ * Draws a [KeyboardLayout] on a canvas and turns touches into key presses,
+ * long-press accent popups, swipe-typing paths, space-bar cursor control
+ * and delete repeat.
+ */
+@SuppressLint("ViewConstructor")
+class KeyboardView(context: Context, private val listener: Listener) : View(context) {
+
+    interface Listener {
+        fun onKey(key: Key)
+        fun onText(text: String)
+        fun onSwipe(path: String)
+        fun onCursor(steps: Int)
+        fun onSpaceLongPress()
+        fun onPress()
+        fun enterLabel(): String
+        fun spaceLabel(): String
+    }
+
+    private class KeyBox(val key: Key, val rect: RectF, val row: Int) {
+        val isSpacer get() = key.type == KeyType.CHAR && key.label.isEmpty()
+    }
+
+    var layout: KeyboardLayout? = null
+        set(value) { field = value; requestLayout(); computeBoxes(); invalidate() }
+    var theme: KeyboardTheme? = null
+        set(value) { field = value; invalidate() }
+    var shift: ShiftState = ShiftState.OFF
+        set(value) { field = value; invalidate() }
+    var swipeEnabled = true
+    var showHints = true
+    var keyBorders = true
+    var keyHeightPx = dp(54f)
+        set(value) { field = value; requestLayout() }
+    /** "off", "left" or "right" — shrinks the keys toward one side. */
+    var oneHanded = "off"
+        set(value) { field = value; computeBoxes(); invalidate() }
+
+    private val boxes = mutableListOf<KeyBox>()
+    private val density = resources.displayMetrics.density
+    private fun dp(v: Float) = (v * resources.displayMetrics.density).toInt()
+
+    private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT }
+    private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.RIGHT }
+    private val trailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    }
+    private val bgRect = Rect()
+
+    // ---- touch state ----
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private var activePointerId = -1
+    private var pressed: KeyBox? = null
+    private var downX = 0f
+    private var downY = 0f
+    private var mode = Mode.NONE
+    private var popupOptions: List<String> = emptyList()
+    private var popupRect = RectF()
+    private var popupIndex = 0
+    private var lastCursorX = 0f
+    private val swipePoints = mutableListOf<PointF>()
+    private val swipeKeys = StringBuilder()
+
+    private enum class Mode { NONE, TAP, POPUP, SWIPE, CURSOR, REPEAT_DELETE }
+
+    private val longPressRunnable = Runnable { onLongPress() }
+    private val repeatRunnable = object : Runnable {
+        override fun run() {
+            listener.onKey(Key("⌫", KeyType.DELETE))
+            uiHandler.postDelayed(this, 45)
+        }
+    }
+
+    // ------------------------------------------------------------------ layout
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val rows = layout?.rows?.size ?: 4
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        setMeasuredDimension(w, rows * keyHeightPx + dp(8f))
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = computeBoxes()
+
+    private fun computeBoxes() {
+        boxes.clear()
+        val l = layout ?: return
+        if (width == 0) return
+        val padTop = dp(4f).toFloat()
+        val fullW = width.toFloat()
+        val areaW = if (oneHanded == "off") fullW else fullW * 0.82f
+        val areaX = when (oneHanded) { "right" -> fullW - areaW; else -> 0f }
+        val maxUnits = l.rows.maxOf { row -> row.sumOf { it.width.toDouble() } }.toFloat()
+        val unitW = areaW / maxUnits
+        l.rows.forEachIndexed { r, row ->
+            val rowUnits = row.sumOf { it.width.toDouble() }.toFloat()
+            var x = areaX + (areaW - rowUnits * unitW) / 2f
+            val top = padTop + r * keyHeightPx
+            row.forEach { key ->
+                val w = key.width * unitW
+                boxes += KeyBox(key, RectF(x, top, x + w, top + keyHeightPx), r)
+                x += w
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ drawing
+
+    override fun onDraw(canvas: Canvas) {
+        val t = theme ?: return
+        val img = t.backgroundImage
+        if (img != null) {
+            // centre-crop the picture
+            val scale = max(width / img.width.toFloat(), height / img.height.toFloat())
+            val sw = (width / scale).toInt(); val sh = (height / scale).toInt()
+            val sx = (img.width - sw) / 2; val sy = (img.height - sh) / 2
+            bgRect.set(sx, sy, sx + sw, sy + sh)
+            canvas.drawBitmap(img, bgRect, Rect(0, 0, width, height), null)
+        } else {
+            canvas.drawColor(t.background)
+        }
+
+        val gap = dp(3f).toFloat()
+        val radius = 7f * density
+        textPaint.color = t.text
+        hintPaint.color = t.hint
+        hintPaint.textSize = 10f * density
+        shadowPaint.color = t.keyBorder
+
+        for (b in boxes) {
+            if (b.isSpacer) continue
+            val k = b.key
+            val r = RectF(b.rect.left + gap, b.rect.top + gap, b.rect.right - gap, b.rect.bottom - gap)
+            val isPressed = pressed === b && mode != Mode.SWIPE
+            keyPaint.color = when {
+                k.type == KeyType.ENTER -> if (isPressed) ColorUtils.blendARGB(t.accent, t.text, 0.25f) else t.accent
+                k.type == KeyType.SHIFT && shift != ShiftState.OFF -> ColorUtils.blendARGB(t.specialKey, t.accent, 0.45f)
+                isPressed -> t.keyPressed
+                k.type == KeyType.CHAR || k.type == KeyType.SPACE -> t.key
+                else -> t.specialKey
+            }
+            if (keyBorders) canvas.drawRoundRect(RectF(r.left, r.top + 1.5f * density, r.right, r.bottom + 1.5f * density), radius, radius, shadowPaint)
+            canvas.drawRoundRect(r, radius, radius, keyPaint)
+
+            val label = displayLabel(k)
+            textPaint.color = if (k.type == KeyType.ENTER) t.onAccent else t.text
+            textPaint.textSize = when {
+                k.type == KeyType.SPACE -> 13f * density
+                label.length > 2 -> 14f * density
+                k.type != KeyType.CHAR -> 20f * density
+                else -> 22f * density
+            }
+            if (k.type == KeyType.SPACE) textPaint.color = t.hint
+            if (k.type == KeyType.SHIFT && shift == ShiftState.LOCKED) textPaint.color = t.accent
+            val cy = r.centerY() - (textPaint.descent() + textPaint.ascent()) / 2
+            canvas.drawText(label, r.centerX(), cy, textPaint)
+
+            if (showHints && k.hint != null) {
+                canvas.drawText(k.hint, r.right - 4f * density, r.top + 12f * density, hintPaint)
+            }
+        }
+
+        // Key preview bubble for character keys
+        val p = pressed
+        if (p != null && mode == Mode.TAP && p.key.type == KeyType.CHAR && p.key.label.isNotEmpty()) {
+            drawPreview(canvas, p, t)
+        }
+        if (mode == Mode.POPUP) drawPopup(canvas, t)
+        if (mode == Mode.SWIPE && swipePoints.size > 1) {
+            trailPaint.color = ColorUtils.setAlphaComponent(t.accent, 200)
+            trailPaint.strokeWidth = 6f * density
+            val path = Path()
+            path.moveTo(swipePoints[0].x, swipePoints[0].y)
+            for (i in 1 until swipePoints.size) path.lineTo(swipePoints[i].x, swipePoints[i].y)
+            canvas.drawPath(path, trailPaint)
+        }
+    }
+
+    private fun displayLabel(k: Key): String = when (k.type) {
+        KeyType.CHAR -> if (shift != ShiftState.OFF && layout?.isLetters == true) k.label.uppercase() else k.label
+        KeyType.SPACE -> listener.spaceLabel()
+        KeyType.ENTER -> listener.enterLabel()
+        KeyType.SHIFT -> if (shift == ShiftState.LOCKED) "⇪" else "⇧"
+        else -> k.label
+    }
+
+    private fun drawPreview(canvas: Canvas, b: KeyBox, t: KeyboardTheme) {
+        val w = b.rect.width() * 1.1f
+        val h = b.rect.height() * 1.15f
+        var top = b.rect.top - h + dp(4f)
+        if (top < 0) top = 0f
+        val left = b.rect.centerX() - w / 2
+        val r = RectF(left, top, left + w, top + h)
+        keyPaint.color = t.keyPressed
+        canvas.drawRoundRect(r, 10f * density, 10f * density, keyPaint)
+        textPaint.color = t.text
+        textPaint.textSize = 28f * density
+        val label = displayLabel(b.key)
+        canvas.drawText(label, r.centerX(), r.centerY() - (textPaint.descent() + textPaint.ascent()) / 2, textPaint)
+    }
+
+    private fun drawPopup(canvas: Canvas, t: KeyboardTheme) {
+        keyPaint.color = t.specialKey
+        canvas.drawRoundRect(popupRect, 10f * density, 10f * density, shadowPaint)
+        canvas.drawRoundRect(popupRect, 10f * density, 10f * density, keyPaint)
+        val cellW = popupRect.width() / popupOptions.size
+        textPaint.textSize = 22f * density
+        popupOptions.forEachIndexed { i, s ->
+            val cell = RectF(popupRect.left + i * cellW, popupRect.top, popupRect.left + (i + 1) * cellW, popupRect.bottom)
+            if (i == popupIndex) {
+                keyPaint.color = t.accent
+                canvas.drawRoundRect(RectF(cell.left + 3, cell.top + 3, cell.right - 3, cell.bottom - 3), 8f * density, 8f * density, keyPaint)
+                textPaint.color = t.onAccent
+            } else textPaint.color = t.text
+            val label = if (shift != ShiftState.OFF) s.uppercase() else s
+            canvas.drawText(label, cell.centerX(), cell.centerY() - (textPaint.descent() + textPaint.ascent()) / 2, textPaint)
+        }
+    }
+
+    // ------------------------------------------------------------------ touch
+
+    private fun findBox(x: Float, y: Float): KeyBox? {
+        val hit = boxes.firstOrNull { it.rect.contains(x, y) }
+        if (hit != null && !hit.isSpacer) return hit
+        // Outside any key or on a spacer: pick the nearest real key.
+        return boxes.filter { !it.isSpacer }.minByOrNull {
+            val dx = max(0f, max(it.rect.left - x, x - it.rect.right))
+            val dy = max(0f, max(it.rect.top - y, y - it.rect.bottom))
+            dx * dx + dy * dy
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                activePointerId = e.getPointerId(0)
+                startPress(e.x, e.y)
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                // Fast two-thumb typing: finish the current key, then track the new finger.
+                finishPress(commit = true)
+                val idx = e.actionIndex
+                activePointerId = e.getPointerId(idx)
+                startPress(e.getX(idx), e.getY(idx))
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val idx = e.findPointerIndex(activePointerId)
+                if (idx >= 0) movePress(e.getX(idx), e.getY(idx))
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                if (e.getPointerId(e.actionIndex) == activePointerId) {
+                    finishPress(commit = true)
+                    activePointerId = -1
+                }
+            }
+            MotionEvent.ACTION_UP -> finishPress(commit = true)
+            MotionEvent.ACTION_CANCEL -> finishPress(commit = false)
+        }
+        return true
+    }
+
+    private fun startPress(x: Float, y: Float) {
+        val b = findBox(x, y) ?: return
+        pressed = b
+        downX = x; downY = y; lastCursorX = x
+        mode = Mode.TAP
+        swipePoints.clear(); swipeKeys.clear()
+        swipePoints += PointF(x, y)
+        if (b.key.type == KeyType.CHAR) swipeKeys.append(b.key.label)
+        listener.onPress()
+        val delay = if (b.key.type == KeyType.DELETE) 400L else 330L
+        uiHandler.postDelayed(longPressRunnable, delay)
+        invalidate()
+    }
+
+    private fun movePress(x: Float, y: Float) {
+        val b = pressed ?: return
+        val dist = hypot(x - downX, y - downY)
+        when (mode) {
+            Mode.TAP -> {
+                if (b.key.type == KeyType.SPACE && abs(x - downX) > dp(14f)) {
+                    uiHandler.removeCallbacks(longPressRunnable)
+                    mode = Mode.CURSOR
+                    lastCursorX = x
+                } else if (swipeEnabled && layout?.isLetters == true && b.key.type == KeyType.CHAR &&
+                    dist > b.rect.width() * 0.75f
+                ) {
+                    uiHandler.removeCallbacks(longPressRunnable)
+                    mode = Mode.SWIPE
+                } else if (b.key.type == KeyType.CHAR && dist > b.rect.width() * 0.6f) {
+                    // Finger slid to another key before lifting: retarget (no swipe).
+                    val nb = findBox(x, y)
+                    if (nb != null && nb !== b && nb.key.type == KeyType.CHAR && !swipeEnabled) {
+                        uiHandler.removeCallbacks(longPressRunnable)
+                        pressed = nb
+                    }
+                }
+            }
+            Mode.CURSOR -> {
+                val step = dp(11f)
+                val delta = ((x - lastCursorX) / step).toInt()
+                if (delta != 0) {
+                    listener.onCursor(delta)
+                    lastCursorX += delta * step
+                }
+            }
+            Mode.POPUP -> {
+                val cellW = popupRect.width() / popupOptions.size
+                popupIndex = ((x - popupRect.left) / cellW).toInt().coerceIn(0, popupOptions.size - 1)
+            }
+            Mode.SWIPE -> {
+                swipePoints += PointF(x, y)
+                val nb = boxes.firstOrNull { it.rect.contains(x, y) }
+                if (nb != null && nb.key.type == KeyType.CHAR && nb.key.label.isNotEmpty()) {
+                    val ch = nb.key.label
+                    if (swipeKeys.isEmpty() || swipeKeys.last().toString() != ch) swipeKeys.append(ch)
+                }
+            }
+            else -> {}
+        }
+        invalidate()
+    }
+
+    private fun onLongPress() {
+        val b = pressed ?: return
+        when {
+            b.key.type == KeyType.DELETE -> {
+                mode = Mode.REPEAT_DELETE
+                uiHandler.post(repeatRunnable)
+            }
+            b.key.type == KeyType.SPACE -> {
+                mode = Mode.NONE
+                pressed = null
+                listener.onSpaceLongPress()
+            }
+            b.key.popup.isNotEmpty() -> {
+                popupOptions = b.key.popup
+                val cellW = max(b.rect.width(), dp(36f).toFloat())
+                val w = cellW * popupOptions.size
+                var left = b.rect.centerX() - cellW / 2
+                left = min(left, width - w - dp(2f)).coerceAtLeast(dp(2f).toFloat())
+                val h = b.rect.height()
+                val top = (b.rect.top - h).coerceAtLeast(0f)
+                popupRect = RectF(left, top, left + w, top + h)
+                popupIndex = 0
+                mode = Mode.POPUP
+                listener.onPress()
+            }
+        }
+        invalidate()
+    }
+
+    private fun finishPress(commit: Boolean) {
+        uiHandler.removeCallbacks(longPressRunnable)
+        uiHandler.removeCallbacks(repeatRunnable)
+        val b = pressed
+        if (commit && b != null) {
+            when (mode) {
+                Mode.TAP -> listener.onKey(b.key)
+                Mode.POPUP -> popupOptions.getOrNull(popupIndex)?.let { listener.onText(it) }
+                Mode.SWIPE -> if (swipeKeys.length >= 2) listener.onSwipe(swipeKeys.toString()) else listener.onKey(b.key)
+                else -> {}
+            }
+        }
+        pressed = null
+        mode = Mode.NONE
+        swipePoints.clear()
+        invalidate()
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        uiHandler.removeCallbacksAndMessages(null)
+    }
+}

@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.OmniKey" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">#7C5CFF</item>
+        <item name="colorSecondary">#22D3EE</item>
+        <item name="preferenceTheme">@style/PreferenceThemeOverlay</item>
+    </style>
+</resources>
