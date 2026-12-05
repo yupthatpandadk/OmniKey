@@ -170,7 +170,10 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             val k = b.key
             val r = RectF(b.rect.left + hGap, b.rect.top + vGap, b.rect.right - hGap, b.rect.bottom - vGap)
             val isPressed = pressed === b && mode != Mode.SWIPE
-            val bottomPunct = gStyle && b.row == lastRow && k.type == KeyType.CHAR && (k.label == "," || k.label == ".")
+            val numpad = layout?.id == "numpad"
+            val bottomPunct = gStyle && k.type == KeyType.CHAR && (
+                (b.row == lastRow && !(numpad && k.label.firstOrNull()?.isDigit() == true)) ||
+                    (numpad && k.label.firstOrNull()?.isDigit() != true))
             val special = k.type != KeyType.CHAR && k.type != KeyType.SPACE || bottomPunct
             keyPaint.color = when {
                 k.type == KeyType.ENTER && !gStyle -> if (isPressed) ColorUtils.blendARGB(t.accent, t.text, 0.25f) else t.accent
@@ -180,7 +183,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 special -> t.specialKey
                 else -> t.key
             }
-            val pill = gStyle && (k.type == KeyType.ENTER || k.type == KeyType.SYMBOLS || k.type == KeyType.LETTERS || k.type == KeyType.MORE_SYMBOLS)
+            val pill = gStyle && (k.type == KeyType.ENTER || k.type == KeyType.LETTERS ||
+                (k.type == KeyType.SYMBOLS && layout?.isLetters == true))
             val rad = if (pill) r.height() / 2f else radius
             if (keyBorders && !gStyle) canvas.drawRoundRect(RectF(r.left, r.top + 1.5f * density, r.right, r.bottom + 1.5f * density), rad, rad, shadowPaint)
             canvas.drawRoundRect(r, rad, rad, keyPaint)
@@ -194,11 +198,21 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 }
                 val size = minOf(r.height() * 0.55f, 24f * density) * (if (k.type == KeyType.EMOJI || k.type == KeyType.LANGUAGE) 1.05f else 1f)
                 com.omnikey.keyboard.ui.Icons.draw(canvas, icon, r.centerX(), r.centerY(), size, iconPaint)
+            } else if (k.type == KeyType.NUMPAD) {
+                // Gboard draws "12 / 34" on two lines
+                textPaint.color = t.text
+                textPaint.textSize = labelScale * density * 13f
+                val lh = textPaint.textSize * 1.05f
+                textPaint.isFakeBoldText = true
+                canvas.drawText("12", r.centerX(), r.centerY() - 2f * density, textPaint)
+                canvas.drawText("34", r.centerX(), r.centerY() - 2f * density + lh, textPaint)
+                textPaint.isFakeBoldText = false
             } else {
                 val label = displayLabel(k)
                 textPaint.color = if (k.type == KeyType.ENTER && !gStyle) t.onAccent else t.text
                 textPaint.textSize = labelScale * density * when {
                     k.type == KeyType.SPACE -> 14f
+                    numpad && k.type == KeyType.CHAR && label.firstOrNull()?.isDigit() == true -> 27f
                     label.length > 2 -> 15f
                     k.type != KeyType.CHAR -> 20f
                     gStyle -> 23f
@@ -253,7 +267,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
 
     private fun displayLabel(k: Key): String = when (k.type) {
         KeyType.CHAR -> if (shift != ShiftState.OFF && layout?.isLetters == true) k.label.uppercase() else k.label
-        KeyType.SPACE -> listener.spaceLabel()
+        KeyType.SPACE -> if (layout?.id == "numpad") "␣" else listener.spaceLabel()
         KeyType.ENTER -> listener.enterLabel()
         KeyType.SHIFT -> if (shift == ShiftState.LOCKED) "⇪" else "⇧"
         else -> k.label

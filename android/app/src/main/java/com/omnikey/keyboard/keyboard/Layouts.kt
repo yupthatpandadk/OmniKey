@@ -1,6 +1,6 @@
 package com.omnikey.keyboard.keyboard
 
-enum class KeyType { CHAR, SHIFT, DELETE, ENTER, SPACE, SYMBOLS, LETTERS, MORE_SYMBOLS, LANGUAGE, EMOJI }
+enum class KeyType { CHAR, SHIFT, DELETE, ENTER, SPACE, SYMBOLS, LETTERS, MORE_SYMBOLS, LANGUAGE, EMOJI, NUMPAD }
 
 data class Key(
     val label: String,
@@ -83,16 +83,18 @@ object Layouts {
         return KeyboardLayout("letters_$language", rows)
     }
 
+    // Same key order as Gboard
     fun symbols(): KeyboardLayout = KeyboardLayout(
         "symbols",
         listOf(
             numberRow(),
-            listOf("@", "#", "€", "_", "&", "-", "+", "(", ")", "/").map { s ->
+            listOf("@", "#", "$", "_", "&", "-", "+", "(", ")", "/").map { s ->
                 Key(s, popup = when (s) {
-                    "€" -> listOf("$", "£", "¥", "¢", "kr")
+                    "$" -> listOf("€", "£", "¥", "¢", "kr")
                     "-" -> listOf("–", "—", "·")
                     "(" -> listOf("[", "{", "<")
                     ")" -> listOf("]", "}", ">")
+                    "&" -> listOf("§")
                     else -> emptyList()
                 })
             },
@@ -103,11 +105,12 @@ object Layouts {
                         "'" -> listOf("‘", "’", "‚", "‹", "›")
                         "!" -> listOf("¡")
                         "?" -> listOf("¿")
+                        "*" -> listOf("★", "†", "‡")
                         else -> emptyList()
                     })
                 } + Key("⌫", KeyType.DELETE, 1.5f),
             listOf(
-                Key("ABC", KeyType.LETTERS, 1.5f), Key(","), Key("😊", KeyType.EMOJI),
+                Key("ABC", KeyType.LETTERS, 1.5f), Key(","), Key("1234", KeyType.NUMPAD),
                 Key("space", KeyType.SPACE, 4.5f), Key("."), Key("⏎", KeyType.ENTER, 1.5f)
             )
         )
@@ -116,25 +119,32 @@ object Layouts {
     fun moreSymbols(): KeyboardLayout = KeyboardLayout(
         "more_symbols",
         listOf(
-            listOf("~", "`", "|", "•", "√", "π", "÷", "×", "¶", "∆").map { Key(it) },
-            listOf("£", "¥", "$", "¢", "^", "°", "=", "{", "}", "\\").map { Key(it) },
+            listOf("~", "`", "|", "•", "√", "π", "÷", "×", "§", "∆").map { Key(it) },
+            listOf("£", "¢", "€", "¥", "^", "°", "=", "{", "}", "\\").map { Key(it) },
             listOf(Key("?123", KeyType.SYMBOLS, 1.5f)) +
                 listOf("%", "©", "®", "™", "✓", "[", "]").map { Key(it) } + Key("⌫", KeyType.DELETE, 1.5f),
             listOf(
-                Key("ABC", KeyType.LETTERS, 1.5f), Key("<"), Key("😊", KeyType.EMOJI),
+                Key("ABC", KeyType.LETTERS, 1.5f), Key("<"), Key("1234", KeyType.NUMPAD),
                 Key("space", KeyType.SPACE, 4.5f), Key(">"), Key("⏎", KeyType.ENTER, 1.5f)
             )
         )
     )
 
-    /** Phone / number fields get a big number pad. */
+    /** Gboard-style number pad (1234 key, and number / phone fields). */
     fun numberPad(phone: Boolean): KeyboardLayout = KeyboardLayout(
         "numpad",
         listOf(
-            listOf(Key("1"), Key("2"), Key("3"), Key(if (phone) "+" else "-", width = 0.8f)),
-            listOf(Key("4"), Key("5"), Key("6"), Key(if (phone) "*" else ",", width = 0.8f)),
-            listOf(Key("7"), Key("8"), Key("9"), Key("⌫", KeyType.DELETE, 0.8f)),
-            listOf(Key(if (phone) "#" else "."), Key("0", popup = listOf("+")), Key("space", KeyType.SPACE), Key("⏎", KeyType.ENTER, 0.8f)),
+            listOf(Key("+", width = 1.3f, popup = listOf("±")), Key("1", width = 2f), Key("2", width = 2f), Key("3", width = 2f),
+                Key(if (phone) "#" else "%", width = 1.3f)),
+            listOf(Key("-", width = 1.3f, popup = listOf("−")), Key("4", width = 2f), Key("5", width = 2f), Key("6", width = 2f),
+                Key("space", KeyType.SPACE, 1.3f)),
+            listOf(Key("*", width = 1.3f, popup = listOf("/", "×", "÷")), Key("7", width = 2f), Key("8", width = 2f), Key("9", width = 2f),
+                Key("⌫", KeyType.DELETE, 1.3f)),
+            listOf(
+                Key("ABC", KeyType.LETTERS, 1.3f), Key(if (phone) "(" else ",", width = 0.9f), Key("!?#", KeyType.SYMBOLS, 1.0f),
+                Key("0", width = 2f, popup = listOf("+")), Key(if (phone) ")" else "=", width = 1.0f), Key(".", width = 0.9f),
+                Key("⏎", KeyType.ENTER, 1.5f)
+            ),
         )
     )
 }

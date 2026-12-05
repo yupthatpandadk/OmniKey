@@ -32,7 +32,7 @@ class GifPanel(host: OmniKeyService) : Panel(host) {
 
     data class Item(val preview: String?, val sendUrl: String?, val file: File?, val sticker: Boolean)
 
-    private var tab = "gifs"           // gifs | stickers | mine | pinned
+    var tab = "gifs"           // gifs | stickers | mine | pinned
     private var query: String? = null
     private var job: Job? = null
     private val sp get() = host.getSharedPreferences("gifs", Context.MODE_PRIVATE)
@@ -86,6 +86,13 @@ class GifPanel(host: OmniKeyService) : Panel(host) {
 
         fun renderTabs() {
             tabs.removeAllViews()
+            tabs.addView(Ui.chip(ctx, t, if (query != null) "🔍 $query" else "🔍 Search") {
+                host.startInternalInput(if (tab == "stickers") "Search stickers" else "Search GIFs", query.orEmpty()) { q ->
+                    query = q.ifBlank { null }
+                    if (tab != "stickers") tab = "gifs"
+                    host.showPanel("gif")
+                }
+            })
             listOf("gifs" to "GIFs", "stickers" to "Stickers", "mine" to "My stickers", "pinned" to "📌 Pinned").forEach { (id, label) ->
                 tabs.addView(Ui.chip(ctx, t, label, selected = tab == id) {
                     host.feedback(); tab = id; renderTabs(); load()
@@ -103,19 +110,15 @@ class GifPanel(host: OmniKeyService) : Panel(host) {
             addView(progress, FrameLayout.LayoutParams(dp(36f), dp(36f), Gravity.CENTER))
         }
         root.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        root.addView(bottomBar("🔍 Search" to {
-            host.startInternalInput(if (tab == "stickers") "Search stickers" else "Search GIFs", query.orEmpty()) { q ->
-                query = q.ifBlank { null }
-                if (tab != "stickers") tab = "gifs"
-                host.showPanel("gif")
-            }
-        }, "🔥 Trending" to { query = null; host.showPanel("gif") }, withDelete = false))
+        root.addView(mediaBar(if (tab == "gifs") "gif" else "stickers"))
         renderTabs()
         load()
         return root
     }
 
     override fun onHidden() { job?.cancel() }
+
+    fun open(newTab: String) { tab = newTab; query = null }
 
     private fun stickerDir() = File(host.filesDir, "stickers").apply { mkdirs() }
 

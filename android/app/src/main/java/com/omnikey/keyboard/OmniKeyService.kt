@@ -88,6 +88,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
             "emoji" to EmojiPanel(this), "gif" to GifPanel(this), "clipboard" to ClipboardPanel(this),
             "tools" to ToolsPanel(this), "ai" to AiPanel(this, translate = false), "translate" to AiPanel(this, translate = true),
             "chat" to ChatPanel(this), "more" to com.omnikey.keyboard.panels.MorePanel(this),
+            "emoticons" to com.omnikey.keyboard.panels.EmoticonsPanel(this),
         )
     }
     private var openPanel: String? = null
@@ -566,6 +567,11 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         renderStrip()
     }
 
+    fun showGifs(tab: String) {
+        (panels["gif"] as? GifPanel)?.open(tab)
+        showPanel("gif")
+    }
+
     fun closePanel() {
         openPanel?.let { panels[it]?.onHidden() }
         openPanel = null
@@ -616,6 +622,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
             KeyType.LETTERS -> { setLayout(lettersLayout()); updateShiftFromContext() }
             KeyType.LANGUAGE -> switchLanguage()
             KeyType.EMOJI -> showPanel("emoji")
+            KeyType.NUMPAD -> setLayout(Layouts.numberPad(false))
         }
     }
 
@@ -639,6 +646,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
             KeyType.LETTERS -> setLayout(lettersLayout())
             KeyType.LANGUAGE -> switchLanguage()
             KeyType.EMOJI -> {}
+            KeyType.NUMPAD -> setLayout(Layouts.numberPad(false))
         }
         if (key.type == KeyType.CHAR && shiftState == ShiftState.ON) { shiftState = ShiftState.OFF; keyboard.shift = shiftState }
         renderStrip()
