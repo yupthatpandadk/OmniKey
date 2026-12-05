@@ -167,7 +167,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
     override fun onCreateInputView(): View {
         root = Ui.column(this)
         strip = Ui.row(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46f))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44f))
             setPadding(dp(4f), 0, dp(4f), 0)
         }
         keyboard = KeyboardView(this, this)
@@ -178,6 +178,14 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         }
         root.addView(strip)
         root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        // Keep the keys above the phone's navigation bar (Android 15 draws keyboards edge-to-edge).
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val nav = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.navigationBars() or androidx.core.view.WindowInsetsCompat.Type.displayCutout()
+            )
+            v.setPadding(nav.left, 0, nav.right, nav.bottom)
+            insets
+        }
         settingsDirty = true
         applySettings()
         return root
@@ -241,7 +249,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         keyboard.swipeEnabled = prefs.swipeTyping
         keyboard.showHints = prefs.showKeyHints
         keyboard.keyBorders = prefs.keyBorders
-        keyboard.keyHeightPx = (dp(54f) * prefs.keyHeightPercent / 100f).toInt()
+        keyboard.keyHeightPx = (dp(Prefs.BASE_KEY_HEIGHT_DP) * prefs.keyHeightPercent / 100f).toInt()
         keyboard.oneHanded = prefs.oneHanded
         keyboard.keyGapDp = prefs.keyGapDp.toFloat()
         keyboard.keyRadiusDp = prefs.keyRadiusDp.toFloat()

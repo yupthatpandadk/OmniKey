@@ -208,7 +208,7 @@ class HomeFragment : Fragment() {
             override fun spaceLabel() = if (prefs.currentLanguage == "da") "Dansk" else "English"
         }).apply {
             this.theme = theme
-            keyHeightPx = (dp(54) * prefs.keyHeightPercent / 100f * 0.85f).toInt()
+            keyHeightPx = (dp(Prefs.BASE_KEY_HEIGHT_DP.toInt()) * prefs.keyHeightPercent / 100f * 0.85f).toInt()
             keyGapDp = prefs.keyGapDp.toFloat()
             keyRadiusDp = prefs.keyRadiusDp.toFloat()
             labelScale = prefs.labelSizePercent / 100f * 0.9f

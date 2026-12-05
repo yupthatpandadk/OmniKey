@@ -14,7 +14,7 @@ class Prefs(context: Context) {
     var currentLanguage: String
         get() = sp.getString(K_CURRENT_LANG, null)?.takeIf { it in languages } ?: languages.first()
         set(v) = sp.edit().putString(K_CURRENT_LANG, v).apply()
-    val numberRow get() = sp.getBoolean(K_NUMBER_ROW, true)
+    val numberRow get() = sp.getBoolean(K_NUMBER_ROW, false)
     val autoCorrect get() = sp.getBoolean(K_AUTOCORRECT, true)
     val autoCapitalize get() = sp.getBoolean(K_AUTOCAP, true)
     val swipeTyping get() = sp.getBoolean(K_SWIPE, true)
@@ -83,7 +83,16 @@ class Prefs(context: Context) {
 
     fun setTranslateTarget(v: String) = sp.edit().putString(K_TRANSLATE_TARGET, v).apply()
 
+    init {
+        // One-time move to the slimmer, Gboard-sized defaults.
+        if (!sp.getBoolean("defaults_v2", false)) {
+            sp.edit().putBoolean(K_NUMBER_ROW, false).putInt(K_KEY_HEIGHT, 100).putBoolean("defaults_v2", true).apply()
+        }
+    }
+
     companion object {
+        /** Key row height at 100 %, same as Gboard's default. */
+        const val BASE_KEY_HEIGHT_DP = 50f
         const val K_AUTOCORRECT_LEVEL = "autocorrect_level"
         const val K_NEXT_WORD = "next_word"
         const val K_EMOJI_SUGGEST = "emoji_suggestions"

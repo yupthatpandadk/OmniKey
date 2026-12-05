@@ -54,7 +54,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     var swipeEnabled = true
     var showHints = true
     var keyBorders = true
-    var keyHeightPx = dp(54f)
+    var keyHeightPx = dp(50f)
         set(value) { field = value; requestLayout() }
     /** "off", "left" or "right" — shrinks the keys toward one side. */
     var oneHanded = "off"
