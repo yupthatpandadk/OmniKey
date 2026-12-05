@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <PreferenceCategory app:title="Clipboard" app:iconSpaceReserved="false">
+        <SwitchPreferenceCompat app:key="clipboard_history" app:title="Clipboard history" app:summary="Copies marked sensitive (passwords) are skipped" app:defaultValue="true" app:iconSpaceReserved="false" />
+        <ListPreference app:key="clipboard_max" app:title="Items to keep" app:summary="%s — pinned items are always kept" app:entries="@array/clip_max" app:entryValues="@array/clip_max" app:defaultValue="50" app:iconSpaceReserved="false" />
+        <Preference app:key="clear_clipboard" app:title="Clear clipboard history" app:summary="Pinned items stay" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+</PreferenceScreen>

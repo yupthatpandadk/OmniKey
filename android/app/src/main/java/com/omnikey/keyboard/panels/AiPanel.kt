@@ -39,6 +39,11 @@ class AiPanel(host: OmniKeyService, private val translate: Boolean) : Panel(host
 
         if (translate) {
             val target = host.prefs.translateTarget
+            chips.addView(Ui.chip(ctx, t, "⚡ Live: $target") {
+                host.feedback()
+                if (!client.isConfigured) host.toast("Connect your AI in OmniKey settings first")
+                else host.startLiveTranslate(target)
+            })
             LANGUAGES.forEach { lang ->
                 chips.addView(Ui.chip(ctx, t, lang, selected = lang == target) {
                     host.prefs.setTranslateTarget(lang)
@@ -49,6 +54,23 @@ class AiPanel(host: OmniKeyService, private val translate: Boolean) : Panel(host
             AiClient.Action.entries.forEach { action ->
                 chips.addView(Ui.chip(ctx, t, action.label) { start { text -> client.run(action, text) } })
             }
+            // Your own saved prompts (long-press to delete)
+            host.prompts.all().forEach { (name, instruction) ->
+                chips.addView(Ui.chip(ctx, t, "⭐ $name") { start { text -> client.custom(instruction, text) } }.apply {
+                    setOnLongClickListener {
+                        host.prompts.remove(name); host.toast("Removed “$name”"); host.showPanel("ai"); true
+                    }
+                })
+            }
+            chips.addView(Ui.chip(ctx, t, "＋ Save prompt") {
+                host.startInternalInput("Instruction to save, e.g. make it sound like a pirate") { instruction ->
+                    if (instruction.isNotBlank()) {
+                        val name = instruction.take(22).trim() + if (instruction.length > 22) "…" else ""
+                        host.prompts.put(name, instruction)
+                        host.toast("Saved ⭐ $name")
+                    }
+                }
+            })
             chips.addView(Ui.chip(ctx, t, "💡 Ask AI…") {
                 host.startInternalInput("Tell the AI what to write or change") { prompt ->
                     if (prompt.isNotBlank()) start(allowEmpty = true) { text -> client.custom(prompt, text) }

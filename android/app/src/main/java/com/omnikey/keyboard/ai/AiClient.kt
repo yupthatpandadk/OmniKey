@@ -38,13 +38,38 @@ class AiClient(private val prefs: Prefs) {
         if (text.isBlank()) complete("Write what the user asks for. Keep it ready to send.", instruction)
         else complete(instruction, text)
 
-    private suspend fun complete(instruction: String, text: String): String = withContext(Dispatchers.IO) {
-        if (!isConfigured) throw AiException("Add your AI server in OmniKey settings first.")
+    /** Finishes the sentence you are typing (✨ in the suggestion strip). */
+    suspend fun continueText(text: String): String {
+        val out = complete(
+            "Continue the user's text with the next few words, at most one sentence, in the same language and tone. " +
+                "Reply with only the new words that come after the text, never repeat the text.",
+            text.takeLast(1200)
+        )
+        return out.removePrefix(text.takeLast(40)).trimEnd()
+    }
+
+    /** 💬 chat panel: a normal conversation. history = (role, text) with role "user" or "assistant". */
+    suspend fun chat(history: List<Pair<String, String>>): String {
+        val system = "You are a helpful assistant inside a phone keyboard. Answer clearly and briefly, " +
+            "in the language the user writes in. Use plain text, no markdown." + personaPart()
+        val messages = JSONArray().put(JSONObject().put("role", "system").put("content", system))
+        history.takeLast(12).forEach { (role, text) -> messages.put(JSONObject().put("role", role).put("content", text)) }
+        return send(messages)
+    }
+
+    private fun personaPart() = prefs.aiPersona.takeIf { it.isNotEmpty() }?.let { " Always follow this style from the user: $it" } ?: ""
+
+    private suspend fun complete(instruction: String, text: String): String {
         val system = "You are a writing assistant inside a phone keyboard. $instruction " +
-            "Reply with only the resulting text: no quotes, no explanations, no preamble."
+            "Reply with only the resulting text: no quotes, no explanations, no preamble." + personaPart()
         val messages = JSONArray()
             .put(JSONObject().put("role", "system").put("content", system))
             .put(JSONObject().put("role", "user").put("content", text))
+        return send(messages)
+    }
+
+    private suspend fun send(messages: JSONArray): String = withContext(Dispatchers.IO) {
+        if (!isConfigured) throw AiException("Add your AI server in OmniKey settings first.")
 
         val base = prefs.aiUrl
         val openAi = prefs.aiProvider == "openai"
@@ -53,7 +78,8 @@ class AiClient(private val prefs: Prefs) {
         } else "$base/api/chat"
 
         val body = JSONObject().put("model", prefs.aiModel).put("messages", messages).put("stream", false)
-        if (openAi) body.put("temperature", 0.4) else body.put("options", JSONObject().put("temperature", 0.4))
+        val temp = prefs.aiTemperature
+        if (openAi) body.put("temperature", temp) else body.put("options", JSONObject().put("temperature", temp))
 
         val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"

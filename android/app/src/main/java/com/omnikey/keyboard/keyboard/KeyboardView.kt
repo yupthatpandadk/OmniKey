@@ -59,6 +59,15 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     /** "off", "left" or "right" — shrinks the keys toward one side. */
     var oneHanded = "off"
         set(value) { field = value; computeBoxes(); invalidate() }
+    var keyGapDp = 3f
+    var keyRadiusDp = 7f
+    var labelScale = 1f
+    var showPreview = true
+    var showTrail = true
+    var longPressMs = 330L
+    var cursorStepDp = 11f
+    var keyTypeface: Typeface = Typeface.DEFAULT
+        set(value) { field = value; textPaint.typeface = value; invalidate() }
 
     private val boxes = mutableListOf<KeyBox>()
     private val density = resources.displayMetrics.density
@@ -145,8 +154,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             canvas.drawColor(t.background)
         }
 
-        val gap = dp(3f).toFloat()
-        val radius = 7f * density
+        val gap = keyGapDp * density
+        val radius = keyRadiusDp * density
         textPaint.color = t.text
         hintPaint.color = t.hint
         hintPaint.textSize = 10f * density
@@ -169,11 +178,11 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
 
             val label = displayLabel(k)
             textPaint.color = if (k.type == KeyType.ENTER) t.onAccent else t.text
-            textPaint.textSize = when {
-                k.type == KeyType.SPACE -> 13f * density
-                label.length > 2 -> 14f * density
-                k.type != KeyType.CHAR -> 20f * density
-                else -> 22f * density
+            textPaint.textSize = labelScale * density * when {
+                k.type == KeyType.SPACE -> 13f
+                label.length > 2 -> 14f
+                k.type != KeyType.CHAR -> 20f
+                else -> 22f
             }
             if (k.type == KeyType.SPACE) textPaint.color = t.hint
             if (k.type == KeyType.SHIFT && shift == ShiftState.LOCKED) textPaint.color = t.accent
@@ -187,11 +196,11 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
 
         // Key preview bubble for character keys
         val p = pressed
-        if (p != null && mode == Mode.TAP && p.key.type == KeyType.CHAR && p.key.label.isNotEmpty()) {
+        if (showPreview && p != null && mode == Mode.TAP && p.key.type == KeyType.CHAR && p.key.label.isNotEmpty()) {
             drawPreview(canvas, p, t)
         }
         if (mode == Mode.POPUP) drawPopup(canvas, t)
-        if (mode == Mode.SWIPE && swipePoints.size > 1) {
+        if (showTrail && mode == Mode.SWIPE && swipePoints.size > 1) {
             trailPaint.color = ColorUtils.setAlphaComponent(t.accent, 200)
             trailPaint.strokeWidth = 6f * density
             val path = Path()
@@ -294,7 +303,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         swipePoints += PointF(x, y)
         if (b.key.type == KeyType.CHAR) swipeKeys.append(b.key.label)
         listener.onPress()
-        val delay = if (b.key.type == KeyType.DELETE) 400L else 330L
+        val delay = if (b.key.type == KeyType.DELETE) 400L else longPressMs
         uiHandler.postDelayed(longPressRunnable, delay)
         invalidate()
     }
@@ -323,7 +332,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 }
             }
             Mode.CURSOR -> {
-                val step = dp(11f)
+                val step = dp(cursorStepDp)
                 val delta = ((x - lastCursorX) / step).toInt()
                 if (delta != 0) {
                     listener.onCursor(delta)

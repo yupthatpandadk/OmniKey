@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <PreferenceCategory app:title="Languages" app:iconSpaceReserved="false">
+        <MultiSelectListPreference app:key="languages" app:title="Keyboard languages" app:summary="Tap 🌐 on the keyboard to switch" app:entries="@array/language_names" app:entryValues="@array/language_codes" app:defaultValue="@array/language_codes" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+    <PreferenceCategory app:title="Corrections" app:iconSpaceReserved="false">
+        <SwitchPreferenceCompat app:key="autocorrect" app:title="Autocorrect" app:summary="Fixes typos when you press space. Backspace right after undoes it." app:defaultValue="true" app:iconSpaceReserved="false" />
+        <ListPreference app:key="autocorrect_level" app:dependency="autocorrect" app:title="Autocorrect strength" app:entries="@array/ac_level_names" app:entryValues="@array/ac_level_values" app:defaultValue="normal" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat app:key="autocap" app:title="Auto-capitalisation" app:summary="Capital letter at the start of sentences" app:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat app:key="double_space_period" app:title="Double-space full stop" app:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat app:key="auto_space_punctuation" app:title="Smart punctuation spacing" app:summary="“word .” becomes “word. ” after a suggestion" app:defaultValue="true" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+    <PreferenceCategory app:title="Gestures" app:iconSpaceReserved="false">
+        <SwitchPreferenceCompat app:key="swipe_typing" app:title="Swipe typing" app:summary="Slide across the letters to type a word" app:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat app:key="swipe_trail" app:dependency="swipe_typing" app:title="Show swipe trail" app:defaultValue="true" app:iconSpaceReserved="false" />
+        <SeekBarPreference app:key="cursor_speed" app:title="Space-bar cursor: step size" app:summary="Smaller = faster cursor when you slide on space" app:min="5" android:max="30" app:defaultValue="11" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+</PreferenceScreen>

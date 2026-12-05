@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <PreferenceCategory app:title="Layout" app:iconSpaceReserved="false">
+        <SeekBarPreference app:key="key_height" app:title="Keyboard height (%)" app:min="70" android:max="140" app:defaultValue="100" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat app:key="number_row" app:title="Number row" app:defaultValue="true" app:iconSpaceReserved="false" />
+        <ListPreference app:key="one_handed" app:title="One-handed mode" app:entries="@array/one_handed_names" app:entryValues="@array/one_handed_values" app:defaultValue="off" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
+        <SeekBarPreference app:key="long_press_ms" app:title="Long-press delay (ms)" app:min="150" android:max="800" app:defaultValue="330" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+    <PreferenceCategory app:title="Sound &amp; vibration" app:iconSpaceReserved="false">
+        <SwitchPreferenceCompat app:key="vibrate" app:title="Vibrate on keypress" app:defaultValue="true" app:iconSpaceReserved="false" />
+        <SeekBarPreference app:key="vibrate_ms" app:dependency="vibrate" app:title="Vibration strength (ms)" app:min="1" android:max="60" app:defaultValue="15" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat app:key="key_sound" app:title="Sound on keypress" app:defaultValue="false" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+</PreferenceScreen>

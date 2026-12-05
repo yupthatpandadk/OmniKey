@@ -21,6 +21,25 @@ class Prefs(context: Context) {
     val doubleSpacePeriod get() = sp.getBoolean(K_DOUBLE_SPACE, true)
     val learnWords get() = sp.getBoolean(K_LEARN, true)
     val showKeyHints get() = sp.getBoolean(K_HINTS, true)
+    /** mild | normal | aggressive */
+    val autoCorrectLevel get() = sp.getString(K_AUTOCORRECT_LEVEL, "normal") ?: "normal"
+    val nextWord get() = sp.getBoolean(K_NEXT_WORD, true)
+    val emojiSuggestions get() = sp.getBoolean(K_EMOJI_SUGGEST, true)
+    val shortcutsOn get() = sp.getBoolean(K_SHORTCUTS, true)
+    val autoSpacePunctuation get() = sp.getBoolean(K_AUTO_SPACE_PUNCT, true)
+
+    // Keys (advanced)
+    val keyGapDp get() = sp.getInt(K_KEY_GAP, 3)
+    val keyRadiusDp get() = sp.getInt(K_KEY_RADIUS, 7)
+    val longPressMs get() = sp.getInt(K_LONG_PRESS, 330)
+    val font get() = sp.getString(K_FONT, "default") ?: "default"
+    val labelSizePercent get() = sp.getInt(K_LABEL_SIZE, 100)
+    val keyPreview get() = sp.getBoolean(K_KEY_PREVIEW, true)
+    val swipeTrail get() = sp.getBoolean(K_SWIPE_TRAIL, true)
+    val cursorSpeed get() = sp.getInt(K_CURSOR_SPEED, 11)
+
+    // Privacy
+    val incognitoApps: Set<String> get() = sp.getStringSet(K_INCOGNITO_APPS, emptySet()) ?: emptySet()
 
     // Feel
     val keySound get() = sp.getBoolean(K_SOUND, false)
@@ -52,6 +71,9 @@ class Prefs(context: Context) {
     val aiUrl get() = (sp.getString(K_AI_URL, "") ?: "").trim().trimEnd('/')
     val aiModel get() = (sp.getString(K_AI_MODEL, "llama3.1") ?: "llama3.1").trim()
     val aiKey get() = (sp.getString(K_AI_KEY, "") ?: "").trim()
+    val aiTemperature get() = sp.getInt(K_AI_TEMPERATURE, 40) / 100.0
+    val aiPersona get() = (sp.getString(K_AI_PERSONA, "") ?: "").trim()
+    val aiStripButton get() = sp.getBoolean(K_AI_STRIP, true)
     val translateTarget: String
         get() = sp.getString(K_TRANSLATE_TARGET, "English") ?: "English"
 
@@ -62,6 +84,23 @@ class Prefs(context: Context) {
     fun setTranslateTarget(v: String) = sp.edit().putString(K_TRANSLATE_TARGET, v).apply()
 
     companion object {
+        const val K_AUTOCORRECT_LEVEL = "autocorrect_level"
+        const val K_NEXT_WORD = "next_word"
+        const val K_EMOJI_SUGGEST = "emoji_suggestions"
+        const val K_SHORTCUTS = "shortcuts_on"
+        const val K_AUTO_SPACE_PUNCT = "auto_space_punctuation"
+        const val K_KEY_GAP = "key_gap"
+        const val K_KEY_RADIUS = "key_radius"
+        const val K_LONG_PRESS = "long_press_ms"
+        const val K_FONT = "key_font"
+        const val K_LABEL_SIZE = "label_size"
+        const val K_KEY_PREVIEW = "key_preview"
+        const val K_SWIPE_TRAIL = "swipe_trail"
+        const val K_CURSOR_SPEED = "cursor_speed"
+        const val K_INCOGNITO_APPS = "incognito_apps"
+        const val K_AI_TEMPERATURE = "ai_temperature"
+        const val K_AI_PERSONA = "ai_persona"
+        const val K_AI_STRIP = "ai_strip_button"
         const val K_LANGUAGES = "languages"
         const val K_CURRENT_LANG = "current_language"
         const val K_NUMBER_ROW = "number_row"
@@ -93,11 +132,13 @@ class Prefs(context: Context) {
         const val K_GIF_RATING = "gif_rating"
         /** Bumped whenever the background image changes so the keyboard reloads it. */
         const val K_BG_VERSION = "bg_version"
+        /** Bumped by backup/restore/reset so the keyboard reloads learned data. */
+        const val K_DATA_VERSION = "data_version"
 
         val LOOK_KEYS = setOf(
             K_THEME, K_KEY_BORDERS, K_KEY_OPACITY, K_CUSTOM_KEY, K_CUSTOM_TEXT,
             K_CUSTOM_ACCENT, K_BG_VERSION, K_KEY_HEIGHT, K_NUMBER_ROW, K_LANGUAGES,
-            K_ONE_HANDED, K_HINTS
+            K_ONE_HANDED, K_HINTS, K_KEY_GAP, K_KEY_RADIUS, K_FONT, K_LABEL_SIZE
         )
     }
 }

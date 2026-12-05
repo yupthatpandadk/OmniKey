@@ -39,7 +39,13 @@ import com.omnikey.keyboard.panels.Panel
 import com.omnikey.keyboard.panels.ToolsPanel
 import com.omnikey.keyboard.panels.Ui
 import com.omnikey.keyboard.settings.MainActivity
+import com.omnikey.keyboard.ai.AiClient
+import com.omnikey.keyboard.panels.ChatPanel
 import com.omnikey.keyboard.text.Dictionary
+import com.omnikey.keyboard.text.EmojiSuggest
+import com.omnikey.keyboard.text.NextWordModel
+import com.omnikey.keyboard.text.PromptStore
+import com.omnikey.keyboard.text.ShortcutStore
 import com.omnikey.keyboard.theme.KeyboardTheme
 import com.omnikey.keyboard.theme.Themes
 import kotlinx.coroutines.CoroutineScope
@@ -51,10 +57,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** One thing shown in the suggestion strip. */
+data class StripItem(val text: String, val kind: Kind) {
+    enum class Kind { WORD, TYPED, PREDICTION, EMOJI, SHORTCUT, AI }
+}
+
 class OmniKeyService : android.inputmethodservice.InputMethodService(), KeyboardView.Listener {
 
     lateinit var prefs: Prefs; private set
     lateinit var clipStore: ClipboardStore; private set
+    lateinit var shortcuts: ShortcutStore; private set
+    lateinit var prompts: PromptStore; private set
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     var kbTheme: KeyboardTheme = Themes.presets.first(); private set
 
@@ -66,12 +79,15 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
 
     private val dictionaries = HashMap<String, Dictionary>()
     private val dictionary: Dictionary? get() = dictionaries[prefs.currentLanguage]
+    private val nextWords = HashMap<String, NextWordModel>()
+    private val nextWordModel: NextWordModel? get() = nextWords[prefs.currentLanguage]
 
     // Panels
     private val panels by lazy {
         mapOf(
             "emoji" to EmojiPanel(this), "gif" to GifPanel(this), "clipboard" to ClipboardPanel(this),
             "tools" to ToolsPanel(this), "ai" to AiPanel(this, translate = false), "translate" to AiPanel(this, translate = true),
+            "chat" to ChatPanel(this),
         )
     }
     private var openPanel: String? = null
@@ -85,10 +101,21 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
     private var swipePendingSpace = false
     /** (original word, corrected word) right after an autocorrect, for undo with backspace. */
     private var lastAutoCorrect: Pair<String, String>? = null
-    private var suggestions: List<String> = emptyList()
+    private var suggestions: List<StripItem> = emptyList()
+    /** True right after OmniKey itself added a space (picked suggestion / punctuation). */
+    private var autoSpaceAdded = false
+    // ✨ in the strip: AI finishes your sentence
+    private var aiBusy = false
+    private var aiJob: Job? = null
+    // 🌐 live translate while typing
+    var liveTranslate: String? = null; private set
+    private var liveResult: String? = null
+    private var liveBusy = false
+    private var liveJob: Job? = null
     private var suggestJob: Job? = null
     private var currentLayout: KeyboardLayout? = null
     private var settingsDirty = true
+    private var dataVersion = 0L
 
     // Internal text field (emoji / GIF search, AI prompt) typed with our own keys
     private class InternalInput(val hint: String, val text: StringBuilder, val returnTo: String?, val onDone: (String) -> Unit)
@@ -103,6 +130,9 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         super.onCreate()
         prefs = Prefs(this)
         clipStore = ClipboardStore(this)
+        shortcuts = ShortcutStore(this)
+        prompts = PromptStore(this)
+        dataVersion = prefs.sp.getLong(Prefs.K_DATA_VERSION, 0)
         prefs.sp.registerOnSharedPreferenceChangeListener(prefListener)
         (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).addPrimaryClipChangedListener(clipListener)
         loadDictionaries()
@@ -111,7 +141,10 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
     override fun onDestroy() {
         prefs.sp.unregisterOnSharedPreferenceChangeListener(prefListener)
         (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).removePrimaryClipChangedListener(clipListener)
-        dictionaries.values.forEach { it.save() }
+        if (dataVersion == prefs.sp.getLong(Prefs.K_DATA_VERSION, 0)) {
+            dictionaries.values.forEach { it.save() }
+            nextWords.values.forEach { it.save() }
+        }
         scope.cancel()
         super.onDestroy()
     }
@@ -122,6 +155,11 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
                 val d = Dictionary(this, lang)
                 dictionaries[lang] = d
                 scope.launch(Dispatchers.IO) { d.load() }
+            }
+            if (!nextWords.containsKey(lang)) {
+                val m = NextWordModel(this, lang)
+                nextWords[lang] = m
+                scope.launch(Dispatchers.IO) { m.load() }
             }
         }
     }
@@ -151,7 +189,10 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         composing.clear()
         swipePendingSpace = false
         lastAutoCorrect = null
+        autoSpaceAdded = false
         internal = null
+        liveJob?.cancel(); liveTranslate = null; liveResult = null
+        aiJob?.cancel(); aiBusy = false
         closePanel()
         captureClipboard()
         chooseLayoutFor(info)
@@ -164,6 +205,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         if (composing.isNotEmpty()) currentInputConnection?.finishComposingText()
         composing.clear()
         dictionaries.values.forEach { it.save() }
+        nextWords.values.forEach { it.save() }
     }
 
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
@@ -183,6 +225,13 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
     private fun applySettings() {
         if (!::root.isInitialized) return
         settingsDirty = false
+        val dv = prefs.sp.getLong(Prefs.K_DATA_VERSION, 0)
+        if (dv != dataVersion) {
+            // Backup restored / data reset in settings: drop what we have in memory without saving it.
+            dataVersion = dv
+            dictionaries.clear(); nextWords.clear()
+            clipStore = ClipboardStore(this)
+        }
         loadDictionaries()
         kbTheme = Themes.current(this)
         val t = kbTheme
@@ -194,12 +243,21 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         keyboard.keyBorders = prefs.keyBorders
         keyboard.keyHeightPx = (dp(54f) * prefs.keyHeightPercent / 100f).toInt()
         keyboard.oneHanded = prefs.oneHanded
+        keyboard.keyGapDp = prefs.keyGapDp.toFloat()
+        keyboard.keyRadiusDp = prefs.keyRadiusDp.toFloat()
+        keyboard.labelScale = prefs.labelSizePercent / 100f
+        keyboard.showPreview = prefs.keyPreview
+        keyboard.showTrail = prefs.swipeTrail
+        keyboard.longPressMs = prefs.longPressMs.toLong()
+        keyboard.cursorStepDp = prefs.cursorSpeed.toFloat()
+        keyboard.keyTypeface = com.omnikey.keyboard.theme.Fonts.forId(prefs.font)
         runCatching { window?.window?.navigationBarColor = t.background }
         currentInputEditorInfo?.let { chooseLayoutFor(it) } ?: setLayout(lettersLayout())
         renderStrip()
     }
 
     fun refreshLook() { settingsDirty = true; applySettings() }
+
 
     private fun lettersLayout() = Layouts.letters(prefs.currentLanguage, prefs.numberRow, prefs.languages.size > 1)
 
@@ -234,6 +292,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         strip.removeAllViews()
         val t = kbTheme
         val inp = internal
+        val live = liveTranslate
         when {
             inp != null -> {
                 strip.addView(stripButton("✕") { finishInternal(false) })
@@ -250,29 +309,69 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
                 strip.addView(field, LinearLayout.LayoutParams(0, dp(36f), 1f))
                 strip.addView(stripButton("✓", accent = true) { finishInternal(true) })
             }
-            openPanel == null && suggestions.isNotEmpty() -> {
-                strip.addView(stripButton("⋯") { suggestions = emptyList(); renderStrip() })
-                suggestions.forEachIndexed { i, s ->
+            live != null && openPanel == null -> {
+                strip.addView(stripButton("✕") { stopLiveTranslate() })
+                val result = liveResult
+                val tv = TextView(this).apply {
+                    text = when {
+                        liveBusy -> "🌐 Translating into $live…"
+                        result != null -> result
+                        else -> "🌐 Type, and it's translated into $live"
+                    }
+                    setTextColor(if (result != null && !liveBusy) t.text else t.hint)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    gravity = Gravity.CENTER_VERTICAL
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
+                    setPadding(dp(10f), 0, dp(10f), 0)
+                    background = Ui.ripple(Ui.rounded(t.key, dp(12f).toFloat()), t)
+                    setOnClickListener { useLiveResult() }
+                }
+                strip.addView(tv, LinearLayout.LayoutParams(0, dp(40f), 1f))
+                strip.addView(stripButton("✓", accent = true) { useLiveResult() })
+            }
+            openPanel == null && (suggestions.isNotEmpty() || aiBusy) -> {
+                strip.addView(stripButton("⋯") { suggestions = emptyList(); aiJob?.cancel(); aiBusy = false; renderStrip() })
+                val words = suggestions.filter { it.kind != StripItem.Kind.EMOJI }
+                words.forEachIndexed { i, item ->
                     if (i > 0) strip.addView(View(this).apply { setBackgroundColor(ColorUtils.setAlphaComponent(t.hint, 80)) },
                         LinearLayout.LayoutParams(dp(1f), dp(22f)))
                     val tv = TextView(this).apply {
-                        text = s
-                        setTextColor(if (i == 0) t.text else t.text)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (i == 0) 17f else 16f)
-                        if (i == 0) setTypeface(typeface, android.graphics.Typeface.BOLD)
+                        text = when (item.kind) {
+                            StripItem.Kind.SHORTCUT -> "→ ${item.text}"
+                            StripItem.Kind.AI -> "✨ ${item.text}"
+                            else -> item.text
+                        }
+                        setTextColor(if (item.kind == StripItem.Kind.PREDICTION) ColorUtils.blendARGB(t.text, t.hint, 0.25f) else t.text)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (i == 0 && words.size > 1) 17f else 16f)
+                        if (i == 0 && item.kind != StripItem.Kind.TYPED) setTypeface(typeface, android.graphics.Typeface.BOLD)
                         gravity = Gravity.CENTER
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
+                        setPadding(dp(4f), 0, dp(4f), 0)
                         background = Ui.ripple(Ui.rounded(0, dp(8f).toFloat()), t)
-                        setOnClickListener { pickSuggestion(s) }
-                        setOnLongClickListener { offerForget(s); true }
+                        setOnClickListener { pickItem(item) }
+                        if (item.kind == StripItem.Kind.WORD || item.kind == StripItem.Kind.TYPED || item.kind == StripItem.Kind.PREDICTION) {
+                            setOnLongClickListener { offerForget(item.text); true }
+                        }
                     }
                     strip.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
                 }
+                if (words.isEmpty()) strip.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+                suggestions.firstOrNull { it.kind == StripItem.Kind.EMOJI }?.let { e ->
+                    strip.addView(TextView(this).apply {
+                        text = e.text
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
+                        gravity = Gravity.CENTER
+                        background = Ui.ripple(Ui.rounded(0, dp(8f).toFloat()), t)
+                        setOnClickListener { pickItem(e) }
+                    }, LinearLayout.LayoutParams(dp(42f), ViewGroup.LayoutParams.MATCH_PARENT))
+                }
+                if (aiStripAvailable()) strip.addView(stripButton(if (aiBusy) "⏳" else "✨") { requestAiCompletion() })
             }
             else -> {
                 val tools = listOf(
-                    "emoji" to "😊", "gif" to "GIF", "clipboard" to "📋", "ai" to "✨",
+                    "emoji" to "😊", "gif" to "GIF", "clipboard" to "📋", "ai" to "✨", "chat" to "💬",
                     "translate" to "🌐", "tools" to "🛠", "settings" to "⚙️"
                 )
                 tools.forEach { (id, icon) ->
@@ -315,6 +414,82 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         val d = dictionary ?: return
         d.forget(word)
         toast("“$word” won't be learned any more")
+    }
+
+    // ------------------------------------------------------------------ AI in the strip & live translate
+
+    private fun aiStripAvailable() = prefs.aiStripButton && prefs.aiUrl.isNotEmpty() && !isIncognito()
+
+    private fun requestAiCompletion() {
+        if (aiBusy) { aiJob?.cancel(); aiBusy = false; renderStrip(); return }
+        val ic = currentInputConnection ?: return
+        commitComposing()
+        val before = ic.getTextBeforeCursor(1500, 0)?.toString().orEmpty()
+        if (before.isBlank()) { toast("Type a few words first"); return }
+        aiBusy = true
+        suggestions = emptyList()
+        renderStrip()
+        aiJob = scope.launch {
+            try {
+                val r = AiClient(prefs).continueText(before)
+                suggestions = if (r.isNotBlank()) listOf(StripItem(r, StripItem.Kind.AI)) else emptyList()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                toast(e.message ?: "AI error")
+            } finally {
+                aiBusy = false
+                renderStrip()
+            }
+        }
+    }
+
+    fun startLiveTranslate(target: String) {
+        liveTranslate = target
+        liveResult = null
+        closePanel()
+        scheduleLiveTranslate(immediate = true)
+    }
+
+    fun stopLiveTranslate() {
+        liveJob?.cancel()
+        liveTranslate = null; liveResult = null; liveBusy = false
+        renderStrip()
+    }
+
+    private fun useLiveResult() {
+        val r = liveResult ?: return
+        if (r.startsWith("⚠️")) return
+        commitComposing()
+        replaceFieldText(r, false)
+        stopLiveTranslate()
+    }
+
+    private fun scheduleLiveTranslate(immediate: Boolean = false) {
+        val target = liveTranslate ?: return
+        liveJob?.cancel()
+        liveJob = scope.launch {
+            if (!immediate) delay(900)
+            val text = peekFieldText()
+            if (text.isBlank()) { liveResult = null; renderStrip(); return@launch }
+            liveBusy = true; renderStrip()
+            liveResult = try {
+                AiClient(prefs).translate(text, target)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "⚠️ ${e.message}"
+            }
+            liveBusy = false
+            renderStrip()
+        }
+    }
+
+    /** Whole field text including the word being typed, without finishing it. */
+    private fun peekFieldText(): String {
+        val ic = currentInputConnection ?: return ""
+        return ic.getExtractedText(ExtractedTextRequest(), 0)?.text?.toString()
+            ?: (ic.getTextBeforeCursor(3000, 0)?.toString().orEmpty() + ic.getTextAfterCursor(3000, 0)?.toString().orEmpty())
     }
 
     // ------------------------------------------------------------------ panels
@@ -416,6 +591,17 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         val ic = currentInputConnection ?: return
         val ch = if (shiftState != ShiftState.OFF && currentLayout?.isLetters == true) label.uppercase() else label
         lastAutoCorrect = null
+        // "word ." → "word. " when OmniKey added the space itself
+        if (autoSpaceAdded && composing.isEmpty() && ch.length == 1 && ch[0] in ".,!?;:" &&
+            ic.getTextBeforeCursor(1, 0)?.toString() == " "
+        ) {
+            ic.deleteSurroundingText(1, 0)
+            commit("$ch ")
+            autoSpaceAdded = true
+            updateShiftFromContext(); updateSuggestions()
+            return
+        }
+        autoSpaceAdded = false
         val isWordChar = ch.all { it.isLetterOrDigit() || it == '\'' || it == '-' }
         if (swipePendingSpace && isWordChar) {
             commitComposing(); commit(" ")
@@ -438,6 +624,13 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         val now = System.currentTimeMillis()
         val hadWord = composing.isNotEmpty()
         swipePendingSpace = false
+        // Space right after an automatic space does nothing (no double spaces).
+        if (!hadWord && autoSpaceAdded && ic.getTextBeforeCursor(1, 0)?.toString() == " ") {
+            autoSpaceAdded = false
+            lastSpaceTime = now
+            return
+        }
+        autoSpaceAdded = false
         commitComposing(autocorrect = true)
         // Double space → ". "
         if (!hadWord && prefs.doubleSpacePeriod && now - lastSpaceTime < 450) {
@@ -452,6 +645,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         }
         commit(" ")
         lastSpaceTime = now
+        if (hadWord) learnLastPair()
         updateShiftFromContext()
         updateSuggestions()
     }
@@ -459,6 +653,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
     private fun onDelete() {
         val ic = currentInputConnection ?: return
         swipePendingSpace = false
+        autoSpaceAdded = false
         val undo = lastAutoCorrect
         if (undo != null && composing.isEmpty()) {
             // Backspace right after an autocorrect puts back what you typed.
@@ -488,6 +683,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
 
     private fun onEnter() {
         val ic = currentInputConnection ?: return
+        autoSpaceAdded = false
         commitComposing(autocorrect = true)
         val info = currentInputEditorInfo
         val action = (info?.imeOptions ?: 0) and EditorInfo.IME_MASK_ACTION
@@ -540,13 +736,15 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
             }
             val ic = currentInputConnection ?: return@launch
             commitComposing()
+            if (swipePendingSpace) learnLastPair(extraWord = null)
             val before = ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
             if (before.isNotEmpty() && !before[0].isWhitespace() && before[0] !in "([{\"'") commit(" ")
+            autoSpaceAdded = false
             composing.clear(); composing.append(first)
             ic.setComposingText(composing, 1)
             swipePendingSpace = true
             if (shiftState == ShiftState.ON) { shiftState = ShiftState.OFF; keyboard.shift = shiftState }
-            suggestions = words.map { applyShiftCase(it) }.distinct().take(3)
+            suggestions = words.map { applyShiftCase(it) }.distinct().take(3).map { StripItem(it, StripItem.Kind.WORD) }
             renderStrip()
         }
     }
@@ -559,6 +757,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
 
     override fun onCursor(steps: Int) {
         val ic = currentInputConnection ?: return
+        autoSpaceAdded = false
         commitComposing()
         val code = if (steps > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
         repeat(kotlin.math.abs(steps)) {
@@ -627,20 +826,62 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         val typed = composing.toString()
         var final = typed
         if (autocorrect && prefs.autoCorrect && !swipePendingSpace) {
-            dictionary?.autoCorrect(typed)?.let { fixed ->
+            dictionary?.autoCorrect(typed, prefs.autoCorrectLevel)?.let { fixed ->
                 final = fixed
                 lastAutoCorrect = typed to fixed
             }
         }
         ic.commitText(final, 1)
-        if (prefs.learnWords && final == typed && !isPasswordField()) dictionary?.learn(typed)
+        if (prefs.learnWords && final == typed && !isIncognito()) dictionary?.learn(typed)
         composing.clear()
         suggestions = emptyList()
     }
 
-    private fun pickSuggestion(word: String) {
+    /** Teaches next-word prediction the last two words before the cursor. */
+    private fun learnLastPair(extraWord: String? = null) {
+        if (!prefs.learnWords || isIncognito()) return
+        val model = nextWordModel ?: return
+        val before = (currentInputConnection?.getTextBeforeCursor(120, 0)?.toString().orEmpty() + (extraWord ?: ""))
+        val sentence = before.substring(before.indexOfLast { it == '.' || it == '!' || it == '?' || it == '\n' } + 1)
+        val words = Regex("[\\p{L}']+").findAll(sentence).map { it.value.lowercase() }.toList()
+        when {
+            words.size >= 2 -> model.learn(words[words.size - 2], words.last())
+            words.size == 1 -> model.learn(NextWordModel.START, words[0])
+        }
+    }
+
+    fun isIncognito(): Boolean {
+        val info = currentInputEditorInfo ?: return false
+        if (isPasswordField()) return true
+        if (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0) return true
+        return info.packageName != null && info.packageName in prefs.incognitoApps
+    }
+
+    private fun pickItem(item: StripItem) {
         val ic = currentInputConnection ?: return
         feedback()
+        when (item.kind) {
+            StripItem.Kind.EMOJI -> {
+                commitComposing()
+                val before = ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
+                commit((if (before.isNotEmpty() && !before[0].isWhitespace()) " " else "") + item.text)
+                swipePendingSpace = false
+                suggestions = emptyList(); renderStrip()
+            }
+            StripItem.Kind.AI -> {
+                val before = ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
+                val needsSpace = before.isNotEmpty() && !before[0].isWhitespace() &&
+                    item.text.firstOrNull()?.let { it.isLetterOrDigit() } == true
+                commit((if (needsSpace) " " else "") + item.text)
+                suggestions = emptyList(); renderStrip()
+            }
+            StripItem.Kind.SHORTCUT -> pickSuggestion(item.text, learn = false)
+            else -> pickSuggestion(item.text, learn = true)
+        }
+    }
+
+    private fun pickSuggestion(word: String, learn: Boolean) {
+        val ic = currentInputConnection ?: return
         if (composing.isNotEmpty()) {
             ic.setComposingText(word, 1)
             ic.finishComposingText()
@@ -648,32 +889,66 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         } else {
             ic.commitText(word, 1)
         }
-        if (prefs.learnWords) dictionary?.learn(word)
+        if (learn && prefs.learnWords && !isIncognito() && !word.contains(' ')) dictionary?.learn(word)
         commit(" ")
+        if (learn) learnLastPair()
+        autoSpaceAdded = true
         swipePendingSpace = false
         lastAutoCorrect = null
         suggestions = emptyList()
         updateShiftFromContext()
-        renderStrip()
+        updateSuggestions()
     }
 
     private fun updateSuggestions() {
         suggestJob?.cancel()
+        if (liveTranslate != null) scheduleLiveTranslate()
         val d = dictionary
-        if (composing.isEmpty() || d == null || !d.loaded || openPanel != null) {
+        if (openPanel != null || internal != null || !wantsSuggestions()) {
             if (!swipePendingSpace) suggestions = emptyList()
-            renderStrip()
-            return
+            renderStrip(); return
         }
+        if (swipePendingSpace) { renderStrip(); return }
+        if (composing.isEmpty()) { showPredictions(); return }
+        if (d == null || !d.loaded) { suggestions = emptyList(); renderStrip(); return }
         val typed = composing.toString()
         suggestJob = scope.launch {
             delay(25)
-            val list = withContext(Dispatchers.Default) { d.suggest(typed, 3) }.map { it.word }.toMutableList()
-            // Always offer exactly what was typed first when it is not a known word.
-            if (!d.contains(typed)) list.add(0, typed)
-            suggestions = list.distinct().take(3)
+            val words = withContext(Dispatchers.Default) { d.suggest(typed, 3) }.map { it.word }
+            val list = mutableListOf<StripItem>()
+            if (prefs.shortcutsOn) shortcuts.expansionFor(typed)?.let { list += StripItem(it, StripItem.Kind.SHORTCUT) }
+            // Always offer exactly what was typed when it is not a known word.
+            if (!d.contains(typed)) list += StripItem(typed, StripItem.Kind.TYPED)
+            words.forEach { w -> if (list.none { it.text == w }) list += StripItem(w, StripItem.Kind.WORD) }
+            val trimmed = list.take(3).toMutableList()
+            if (prefs.emojiSuggestions) {
+                EmojiSuggest.forWord(this@OmniKeyService, typed)?.let { trimmed += StripItem(it, StripItem.Kind.EMOJI) }
+            }
+            suggestions = trimmed
             renderStrip()
         }
+    }
+
+    /** After a space: guess the next word. */
+    private fun showPredictions() {
+        val model = nextWordModel
+        if (!prefs.nextWord || model == null) { suggestions = emptyList(); renderStrip(); return }
+        val before = currentInputConnection?.getTextBeforeCursor(120, 0)?.toString().orEmpty()
+        val prev: String? = when {
+            before.isBlank() -> NextWordModel.START
+            !before.last().isWhitespace() -> null
+            else -> {
+                val trimmed = before.trimEnd()
+                if (trimmed.last() in ".!?\n") NextWordModel.START
+                else Regex("[\\p{L}']+$").find(trimmed)?.value
+            }
+        }
+        if (prev == null) { suggestions = emptyList(); renderStrip(); return }
+        val cap = shiftState != ShiftState.OFF
+        suggestions = model.predict(prev, 3).map {
+            StripItem(if (cap) it.replaceFirstChar { c -> c.uppercase() } else it, StripItem.Kind.PREDICTION)
+        }
+        renderStrip()
     }
 
     private fun updateShiftFromContext() {
@@ -727,7 +1002,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
     // ------------------------------------------------------------------ clipboard
 
     private fun captureClipboard() {
-        if (!prefs.clipboardHistory) return
+        if (!prefs.clipboardHistory || isIncognito()) return
         runCatching {
             val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
             val clip = cm.primaryClip ?: return

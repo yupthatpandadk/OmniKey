@@ -14,4 +14,15 @@
     <string-array name="ai_provider_values"><item>ollama</item><item>openai</item></string-array>
     <string-array name="rating_names"><item>Everyone (G)</item><item>PG</item><item>PG-13</item><item>R</item></string-array>
     <string-array name="rating_values"><item>g</item><item>pg</item><item>pg-13</item><item>r</item></string-array>
+    <string-array name="ac_level_names"><item>Mild — only obvious typos</item><item>Normal</item><item>Strong — fixes more</item></string-array>
+    <string-array name="ac_level_values"><item>mild</item><item>normal</item><item>aggressive</item></string-array>
+    <string-array name="font_names"><item>Default</item><item>Medium</item><item>Bold</item><item>Light</item><item>Condensed</item><item>Serif</item><item>Monospace</item></string-array>
+    <string-array name="font_values"><item>default</item><item>medium</item><item>bold</item><item>light</item><item>condensed</item><item>serif</item><item>mono</item></string-array>
+    <string-array name="one_handed_names"><item>Off</item><item>Left hand</item><item>Right hand</item></string-array>
+    <string-array name="one_handed_values"><item>off</item><item>left</item><item>right</item></string-array>
+    <string-array name="translate_langs">
+        <item>English</item><item>Danish</item><item>German</item><item>Swedish</item><item>Norwegian</item><item>Spanish</item>
+        <item>French</item><item>Italian</item><item>Dutch</item><item>Polish</item><item>Portuguese</item><item>Ukrainian</item>
+        <item>Turkish</item><item>Arabic</item><item>Chinese</item><item>Japanese</item><item>Korean</item>
+    </string-array>
 </resources>

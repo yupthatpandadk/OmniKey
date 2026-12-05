@@ -114,24 +114,29 @@ class Dictionary(private val context: Context, val language: String) {
     }
 
     /** Best automatic fix for a word the user just finished, or null to leave it alone. */
-    fun autoCorrect(typed: String): String? {
+    fun autoCorrect(typed: String, level: String = "normal"): String? {
         if (!loaded || typed.length < 2) return null
         if (typed.any { !it.isLetter() && it != '\'' }) return null
         val w = typed.lowercase()
         if (freq.containsKey(w)) return null
         if ((userCounts[w] ?: 0) >= 1) return null // the user has typed it before; trust them
-        val best = corrections(w, 1).firstOrNull() ?: return null
-        val allowed = if (w.length >= 6) 1.5 else 1.0
-        if (best.score < -0.6) return null // too rare a word for such a big change
+        val best = corrections(w, 1, if (level == "aggressive") 2.0 else null).firstOrNull() ?: return null
+        val (short, long, rare) = when (level) {
+            "mild" -> Triple(0.5, 1.0, -0.3)
+            "aggressive" -> Triple(1.5, 2.0, -1.2)
+            else -> Triple(1.0, 1.5, -0.6)
+        }
+        val allowed = if (w.length >= 6) long else short
+        if (best.score < rare) return null // too rare a word for such a big change
         val cost = (freq[best.word] ?: 0) / 255.0 - best.score
         if (cost > allowed) return null
         return matchCase(typed, best.word)
     }
 
-    private fun corrections(w: String, max: Int): List<Suggestion> {
+    private fun corrections(w: String, max: Int, costOverride: Double? = null): List<Suggestion> {
         if (w.length < 2) return emptyList()
         val firstOptions = (Proximity.neighbours(language, w[0]) + w[0]).toSet()
-        val maxCost = if (w.length <= 3) 1.0 else if (w.length <= 6) 1.5 else 2.0
+        val maxCost = costOverride ?: if (w.length <= 3) 1.0 else if (w.length <= 6) 1.5 else 2.0
         val results = ArrayList<Suggestion>()
         for (first in firstOptions) {
             val key = first.toString()

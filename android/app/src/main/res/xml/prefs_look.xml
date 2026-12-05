@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <PreferenceCategory app:title="Theme" app:iconSpaceReserved="false">
+        <ListPreference app:key="theme" app:title="Theme" app:defaultValue="midnight" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
+        <com.omnikey.keyboard.settings.ColorPreference app:key="custom_key_color" app:title="Custom theme: key colour" app:defaultValue="#2A2F3A" app:iconSpaceReserved="false" />
+        <com.omnikey.keyboard.settings.ColorPreference app:key="custom_text_color" app:title="Custom theme: letter colour" app:defaultValue="#FFFFFF" app:iconSpaceReserved="false" />
+        <com.omnikey.keyboard.settings.ColorPreference app:key="custom_accent_color" app:title="Custom theme: accent colour" app:defaultValue="#7C5CFF" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+    <PreferenceCategory app:title="Background" app:iconSpaceReserved="false">
+        <Preference app:key="pick_background" app:title="Background picture" app:summary="Use one of your photos behind the keys" app:iconSpaceReserved="false" />
+        <Preference app:key="remove_background" app:title="Remove background picture" app:iconSpaceReserved="false" />
+        <SeekBarPreference app:key="key_opacity" app:title="Key see-through (with picture)" app:min="0" android:max="100" app:defaultValue="70" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+    <PreferenceCategory app:title="Keys" app:iconSpaceReserved="false">
+        <ListPreference app:key="key_font" app:title="Font" app:entries="@array/font_names" app:entryValues="@array/font_values" app:defaultValue="default" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
+        <SeekBarPreference app:key="label_size" app:title="Letter size (%)" app:min="70" android:max="150" app:defaultValue="100" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+        <SeekBarPreference app:key="key_radius" app:title="Key roundness" app:min="0" android:max="24" app:defaultValue="7" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+        <SeekBarPreference app:key="key_gap" app:title="Space between keys" app:min="0" android:max="10" app:defaultValue="3" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat app:key="key_borders" app:title="Key shadows" app:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat app:key="key_hints" app:title="Show long-press hints" app:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat app:key="key_preview" app:title="Pop-up on keypress" app:defaultValue="true" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+</PreferenceScreen>

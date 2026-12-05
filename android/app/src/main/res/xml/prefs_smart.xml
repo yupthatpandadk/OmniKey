@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <PreferenceCategory app:title="Suggestions" app:iconSpaceReserved="false">
+        <SwitchPreferenceCompat app:key="next_word" app:title="Next-word prediction" app:summary="Guesses your next word after a space and learns your phrases" app:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat app:key="emoji_suggestions" app:title="Emoji suggestions" app:summary="Type “pizza” and get 🍕" app:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat app:key="shortcuts_on" app:title="Text shortcuts" app:summary="Type a shortcut, tap → to expand it" app:defaultValue="true" app:iconSpaceReserved="false" />
+        <Preference app:key="open_shortcuts" app:title="Edit shortcuts" app:summary="brb → be right back" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+    <PreferenceCategory app:title="Learning" app:iconSpaceReserved="false">
+        <SwitchPreferenceCompat app:key="learn_words" app:title="Learn new words" app:summary="Words and phrases you use often. Long-press a suggestion to forget it." app:defaultValue="true" app:iconSpaceReserved="false" />
+        <Preference app:key="clear_learned" app:title="Forget everything learned" app:summary="Learned words and next-word guesses" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+</PreferenceScreen>
