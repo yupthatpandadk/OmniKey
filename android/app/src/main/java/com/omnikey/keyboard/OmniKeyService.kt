@@ -179,11 +179,9 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         root.addView(strip)
         root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         // Keep the keys above the phone's navigation bar (Android 15 draws keyboards edge-to-edge).
-        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
-            val nav = insets.getInsets(
-                androidx.core.view.WindowInsetsCompat.Type.navigationBars() or androidx.core.view.WindowInsetsCompat.Type.displayCutout()
-            )
-            v.setPadding(nav.left, 0, nav.right, nav.bottom)
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            insetNavBottom = navBottomFrom(insets)
+            applyNavPadding()
             insets
         }
         settingsDirty = true
@@ -193,6 +191,8 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        applyNavPadding()
+        root.post { applyNavPadding() }
         if (settingsDirty) applySettings()
         composing.clear()
         swipePendingSpace = false
@@ -265,6 +265,43 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
     }
 
     fun refreshLook() { settingsDirty = true; applySettings() }
+
+    // ------------------------------------------------------------------ space for the navigation bar
+
+    /** Bottom navigation inset reported to our view (0 on some phones). */
+    private var insetNavBottom = 0
+
+    private fun navBottomFrom(insets: androidx.core.view.WindowInsetsCompat): Int {
+        val types = androidx.core.view.WindowInsetsCompat.Type.navigationBars() or
+            androidx.core.view.WindowInsetsCompat.Type.tappableElement()
+        return maxOf(insets.getInsets(types).bottom, insets.getInsetsIgnoringVisibility(androidx.core.view.WindowInsetsCompat.Type.navigationBars()).bottom)
+    }
+
+    /**
+     * Android 15 draws keyboards edge-to-edge, and the ⌄ / keyboard-switch buttons
+     * sit on top of the bottom row. Add empty space under the keys for them, like Gboard.
+     */
+    private fun applyNavPadding() {
+        if (!::root.isInitialized) return
+        var bottom = insetNavBottom
+        // Insets as the whole window sees them
+        runCatching {
+            window?.window?.decorView?.rootWindowInsets?.let {
+                bottom = maxOf(bottom, navBottomFrom(androidx.core.view.WindowInsetsCompat.toWindowInsetsCompat(it)))
+            }
+        }
+        // Some phones report nothing to keyboards: fall back to the system's own bar height.
+        if (bottom == 0 && Build.VERSION.SDK_INT >= 35) {
+            bottom = systemDimen("navigation_bar_frame_height").takeIf { it > 0 } ?: systemDimen("navigation_bar_height")
+        }
+        if (root.paddingBottom != bottom) root.setPadding(0, 0, 0, bottom)
+    }
+
+    @android.annotation.SuppressLint("DiscouragedApi", "InternalInsetResource")
+    private fun systemDimen(name: String): Int {
+        val id = resources.getIdentifier(name, "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else 0
+    }
 
 
     private fun lettersLayout() = Layouts.letters(prefs.currentLanguage, prefs.numberRow, prefs.languages.size > 1)
