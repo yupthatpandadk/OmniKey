@@ -77,7 +77,8 @@ class AiClient(private val prefs: Prefs) {
             if (base.endsWith("/v1")) "$base/chat/completions" else "$base/v1/chat/completions"
         } else "$base/api/chat"
 
-        val body = JSONObject().put("model", prefs.aiModel).put("messages", messages).put("stream", false)
+        val model = prefs.aiModel.ifEmpty { pickModel() }
+        val body = JSONObject().put("model", model).put("messages", messages).put("stream", false)
         val temp = prefs.aiTemperature
         if (openAi) body.put("temperature", temp) else body.put("options", JSONObject().put("temperature", temp))
 
@@ -109,6 +110,37 @@ class AiClient(private val prefs: Prefs) {
         } finally {
             conn.disconnect()
         }
+    }
+
+    /** Models on the server (Ollama /api/tags, or /v1/models for OpenAI-compatible). Blocking. */
+    fun listModels(): List<String> {
+        val base = prefs.aiUrl
+        val openAi = prefs.aiProvider == "openai"
+        val url = if (openAi) (if (base.endsWith("/v1")) "$base/models" else "$base/v1/models") else "$base/api/tags"
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10_000; readTimeout = 15_000
+            if (prefs.aiKey.isNotEmpty()) setRequestProperty("Authorization", "Bearer ${prefs.aiKey}")
+        }
+        try {
+            if (conn.responseCode !in 200..299) throw AiException("Server answered ${conn.responseCode} when listing models")
+            val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            val arr = if (openAi) json.getJSONArray("data") else json.getJSONArray("models")
+            return (0 until arr.length()).map {
+                val o = arr.getJSONObject(it)
+                if (openAi) o.getString("id") else o.optString("name", o.optString("model"))
+            }.filter { it.isNotBlank() }
+        } finally { conn.disconnect() }
+    }
+
+    /** No model chosen: use the first chat model on the server and remember it. */
+    private fun pickModel(): String {
+        val models = runCatching { listModels() }.getOrElse {
+            throw AiException("Couldn't get the model list from ${prefs.aiUrl}. Check the address in settings.")
+        }
+        val chat = models.firstOrNull { !it.contains("embed", ignoreCase = true) }
+            ?: throw AiException("Your server has no models yet. Run: ollama pull llama3.1")
+        prefs.setAiModel(chat)
+        return chat
     }
 
     private fun cleanup(s: String): String {

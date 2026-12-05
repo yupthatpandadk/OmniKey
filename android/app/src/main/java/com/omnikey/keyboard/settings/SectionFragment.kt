@@ -79,6 +79,8 @@ class SectionFragment : PreferenceFragmentCompat() {
         click("import_stickers") { pickStickers.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
         click("clear_stickers") { File(requireContext().filesDir, "stickers").listFiles()?.forEach { it.delete() }; toast("Stickers removed") }
         click("ai_test") { testAi() }
+        click("choose_model") { chooseModel() }
+        updateModelSummary()
         click("clear_clipboard") { ClipboardStore(requireContext()).clearUnpinned(); DataTools.bumpData(requireContext()); toast("Cleared (pins kept)") }
         click("open_shortcuts") { (activity as? MainActivity)?.open(ListEditorFragment.of(ListEditorFragment.SHORTCUTS), "Text shortcuts") }
         click("open_prompts") { (activity as? MainActivity)?.open(ListEditorFragment.of(ListEditorFragment.PROMPTS), "Saved AI prompts") }
@@ -175,6 +177,32 @@ class SectionFragment : PreferenceFragmentCompat() {
         }
     }
 
+    // ---- AI model
+
+    private fun updateModelSummary() {
+        val p = findPreference<Preference>("choose_model") ?: return
+        val m = Prefs(context ?: return).aiModel
+        p.summary = if (m.isEmpty()) "Automatic (first model on your server). Tap to pick." else m
+    }
+
+    private fun chooseModel() {
+        val prefs = Prefs(requireContext())
+        toast("Asking your server for its models…")
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { AiClient(prefs).listModels() } }
+            val ctx = context ?: return@launch
+            result.onSuccess { models ->
+                if (models.isEmpty()) { toast("Your server has no models yet. Run: ollama pull llama3.1"); return@onSuccess }
+                val names = (listOf("Automatic") + models).toTypedArray()
+                val current = names.indexOf(prefs.aiModel).let { if (it < 0) 0 else it }
+                MaterialAlertDialogBuilder(ctx).setTitle("Choose a model")
+                    .setSingleChoiceItems(names, current) { d, i ->
+                        prefs.setAiModel(if (i == 0) "" else names[i]); updateModelSummary(); d.dismiss()
+                    }.setNegativeButton("Cancel", null).show()
+            }.onFailure { toast("⚠️ Couldn't reach ${prefs.aiUrl}: ${it.message}") }
+        }
+    }
+
     // ---- AI test
 
     private fun testAi() {
@@ -182,7 +210,7 @@ class SectionFragment : PreferenceFragmentCompat() {
         toast("Testing…")
         lifecycleScope.launch {
             val msg = try {
-                "✅ Works! Got: " + client.run(AiClient.Action.FIX, "this are a test of the keybord")
+                "✅ Works! Got: " + client.run(AiClient.Action.FIX, "this are a test of the keybord").also { updateModelSummary() }
             } catch (e: Exception) {
                 "⚠️ ${e.message}"
             }

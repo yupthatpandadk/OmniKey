@@ -69,8 +69,10 @@ class Prefs(context: Context) {
 
     // AI
     val aiProvider get() = sp.getString(K_AI_PROVIDER, "ollama") ?: "ollama"
-    val aiUrl get() = (sp.getString(K_AI_URL, "") ?: "").trim().trimEnd('/')
-    val aiModel get() = (sp.getString(K_AI_MODEL, "llama3.1") ?: "llama3.1").trim()
+    val aiUrl get() = (sp.getString(K_AI_URL, DEFAULT_AI_URL) ?: DEFAULT_AI_URL).trim().trimEnd('/')
+    /** Empty = pick the first model the server has. */
+    val aiModel get() = (sp.getString(K_AI_MODEL, "") ?: "").trim()
+    fun setAiModel(m: String) = sp.edit().putString(K_AI_MODEL, m).apply()
     val aiKey get() = (sp.getString(K_AI_KEY, "") ?: "").trim()
     val aiTemperature get() = sp.getInt(K_AI_TEMPERATURE, 40) / 100.0
     val aiPersona get() = (sp.getString(K_AI_PERSONA, "") ?: "").trim()
@@ -89,6 +91,13 @@ class Prefs(context: Context) {
         if (!sp.getBoolean("defaults_v2", false)) {
             sp.edit().putBoolean(K_NUMBER_ROW, false).putInt(K_KEY_HEIGHT, 100).putBoolean("defaults_v2", true).apply()
         }
+        // One-time: connect to your Ollama server and let OmniKey pick the model.
+        if (!sp.getBoolean("defaults_v4", false)) {
+            val e = sp.edit().putBoolean("defaults_v4", true)
+            if ((sp.getString(K_AI_URL, "") ?: "").isBlank()) e.putString(K_AI_URL, DEFAULT_AI_URL)
+            if ((sp.getString(K_AI_MODEL, "llama3.1") ?: "") == "llama3.1") e.putString(K_AI_MODEL, "")
+            e.apply()
+        }
         // One-time switch to the Gboard look.
         if (!sp.getBoolean("defaults_v3", false)) {
             val e = sp.edit().putBoolean("defaults_v3", true)
@@ -98,6 +107,8 @@ class Prefs(context: Context) {
     }
 
     companion object {
+        /** Your own Ollama server. */
+        const val DEFAULT_AI_URL = "https://api.nordicnode.org"
         /** Key row height at 100 %, same as Gboard's default. */
         const val BASE_KEY_HEIGHT_DP = 50f
         const val K_LANGUAGE_KEY = "language_key"
