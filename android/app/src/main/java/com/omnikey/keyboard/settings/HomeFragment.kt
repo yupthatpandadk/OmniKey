@@ -216,7 +216,7 @@ class HomeFragment : Fragment() {
             showHints = prefs.showKeyHints
             oneHanded = prefs.oneHanded
             keyTypeface = com.omnikey.keyboard.theme.Fonts.forId(prefs.font)
-            layout = Layouts.letters(prefs.currentLanguage, prefs.numberRow, prefs.languages.size > 1)
+            layout = Layouts.letters(prefs.currentLanguage, prefs.numberRow, prefs.languageKey && prefs.languages.size > 1)
         }
         box.addView(kv)
         previewHost.addView(box)

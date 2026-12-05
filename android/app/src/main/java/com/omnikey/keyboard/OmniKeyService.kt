@@ -87,7 +87,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         mapOf(
             "emoji" to EmojiPanel(this), "gif" to GifPanel(this), "clipboard" to ClipboardPanel(this),
             "tools" to ToolsPanel(this), "ai" to AiPanel(this, translate = false), "translate" to AiPanel(this, translate = true),
-            "chat" to ChatPanel(this),
+            "chat" to ChatPanel(this), "more" to com.omnikey.keyboard.panels.MorePanel(this),
         )
     }
     private var openPanel: String? = null
@@ -304,7 +304,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
     }
 
 
-    private fun lettersLayout() = Layouts.letters(prefs.currentLanguage, prefs.numberRow, prefs.languages.size > 1)
+    private fun lettersLayout() = Layouts.letters(prefs.currentLanguage, prefs.numberRow, prefs.languageKey && prefs.languages.size > 1)
 
     private fun setLayout(l: KeyboardLayout) {
         currentLayout = l
@@ -415,23 +415,35 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
                 if (aiStripAvailable()) strip.addView(stripButton(if (aiBusy) "⏳" else "✨") { requestAiCompletion() })
             }
             else -> {
-                val tools = listOf(
-                    "emoji" to "😊", "gif" to "GIF", "clipboard" to "📋", "ai" to "✨", "chat" to "💬",
-                    "translate" to "🌐", "tools" to "🛠", "settings" to "⚙️"
-                )
+                // Gboard-style toolbar: line icons, ✨ in a circle on the right
+                val I = com.omnikey.keyboard.ui.Icons
+                val tools = listOf("more" to I.GRID, "clipboard" to I.CLIPBOARD, "gif" to "", "translate" to I.TRANSLATE, "settings" to I.SETTINGS)
                 tools.forEach { (id, icon) ->
                     val selected = openPanel == id
-                    val tv = TextView(this).apply {
-                        text = icon
+                    val v: View = if (id == "gif") TextView(this).apply {
+                        text = "GIF"
                         setTextColor(if (selected) t.onAccent else t.text)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (icon.length > 2) 13f else 19f)
-                        if (icon == "GIF") setTypeface(typeface, android.graphics.Typeface.BOLD)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                        setTypeface(typeface, android.graphics.Typeface.BOLD)
                         gravity = Gravity.CENTER
-                        background = Ui.ripple(Ui.rounded(if (selected) t.accent else 0, dp(10f).toFloat()), t)
+                        background = if (selected) Ui.rounded(t.accent, dp(6f).toFloat())
+                        else Ui.rounded(0, dp(5f).toFloat(), t.text, dp(1.6f))
+                    } else com.omnikey.keyboard.ui.IconView(this, icon, if (selected) t.onAccent else t.text,
+                        if (selected) t.accent else 0, 22f)
+                    val cell = FrameLayout(this).apply {
+                        background = Ui.ripple(Ui.rounded(0, dp(20f).toFloat()), t)
                         setOnClickListener { feedback(); onToolTapped(id) }
+                        if (id == "gif") addView(v, FrameLayout.LayoutParams(dp(30f), dp(20f), Gravity.CENTER))
+                        else addView(v, FrameLayout.LayoutParams(dp(40f), dp(40f), Gravity.CENTER))
                     }
-                    strip.addView(tv, LinearLayout.LayoutParams(0, dp(38f), 1f).apply { marginStart = dp(2f); marginEnd = dp(2f) })
+                    strip.addView(cell, LinearLayout.LayoutParams(0, dp(42f), 1f))
                 }
+                val aiSelected = openPanel == "ai"
+                val sparkle = com.omnikey.keyboard.ui.IconView(this, I.SPARKLE, if (aiSelected) t.onAccent else t.text,
+                    if (aiSelected) t.accent else t.specialKey, 22f).apply {
+                    setOnClickListener { feedback(); onToolTapped("ai") }
+                }
+                strip.addView(sparkle, LinearLayout.LayoutParams(dp(52f), dp(44f)).apply { marginStart = dp(4f); marginEnd = dp(2f) })
             }
         }
     }
@@ -812,7 +824,14 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
     }
 
     override fun onSpaceLongPress() {
-        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
+        // Long-press space: next language (like Gboard), or the system keyboard list with one language.
+        if (prefs.languages.size > 1 && internal == null) {
+            feedback()
+            switchLanguage()
+            keyboard.invalidate()
+        } else {
+            (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
+        }
     }
 
     override fun enterLabel(): String {
@@ -829,9 +848,11 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         }
     }
 
-    override fun spaceLabel(): String = when (prefs.currentLanguage) {
-        "da" -> "Dansk"
-        else -> "English"
+    override fun spaceLabel(): String {
+        val langs = prefs.languages
+        if (langs.size < 2) return if (prefs.currentLanguage == "da") "Dansk" else "English"
+        val cur = prefs.currentLanguage
+        return (listOf(cur) + langs.filter { it != cur }).joinToString(" • ") { it.uppercase() }
     }
 
     // ------------------------------------------------------------------ text helpers

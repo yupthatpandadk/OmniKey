@@ -161,36 +161,57 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         hintPaint.textSize = 10f * density
         shadowPaint.color = t.keyBorder
 
+        val gStyle = t.gboardStyle
+        val hGap = if (gStyle) gap * 0.8f else gap
+        val vGap = if (gStyle) gap * 1.8f else gap
+        val lastRow = (layout?.rows?.size ?: 0) - 1
         for (b in boxes) {
             if (b.isSpacer) continue
             val k = b.key
-            val r = RectF(b.rect.left + gap, b.rect.top + gap, b.rect.right - gap, b.rect.bottom - gap)
+            val r = RectF(b.rect.left + hGap, b.rect.top + vGap, b.rect.right - hGap, b.rect.bottom - vGap)
             val isPressed = pressed === b && mode != Mode.SWIPE
+            val bottomPunct = gStyle && b.row == lastRow && k.type == KeyType.CHAR && (k.label == "," || k.label == ".")
+            val special = k.type != KeyType.CHAR && k.type != KeyType.SPACE || bottomPunct
             keyPaint.color = when {
-                k.type == KeyType.ENTER -> if (isPressed) ColorUtils.blendARGB(t.accent, t.text, 0.25f) else t.accent
-                k.type == KeyType.SHIFT && shift != ShiftState.OFF -> ColorUtils.blendARGB(t.specialKey, t.accent, 0.45f)
+                k.type == KeyType.ENTER && !gStyle -> if (isPressed) ColorUtils.blendARGB(t.accent, t.text, 0.25f) else t.accent
                 isPressed -> t.keyPressed
-                k.type == KeyType.CHAR || k.type == KeyType.SPACE -> t.key
-                else -> t.specialKey
+                k.type == KeyType.SHIFT && shift != ShiftState.OFF ->
+                    if (gStyle) ColorUtils.blendARGB(t.specialKey, t.text, 0.15f) else ColorUtils.blendARGB(t.specialKey, t.accent, 0.45f)
+                special -> t.specialKey
+                else -> t.key
             }
-            if (keyBorders) canvas.drawRoundRect(RectF(r.left, r.top + 1.5f * density, r.right, r.bottom + 1.5f * density), radius, radius, shadowPaint)
-            canvas.drawRoundRect(r, radius, radius, keyPaint)
+            val pill = gStyle && (k.type == KeyType.ENTER || k.type == KeyType.SYMBOLS || k.type == KeyType.LETTERS || k.type == KeyType.MORE_SYMBOLS)
+            val rad = if (pill) r.height() / 2f else radius
+            if (keyBorders && !gStyle) canvas.drawRoundRect(RectF(r.left, r.top + 1.5f * density, r.right, r.bottom + 1.5f * density), rad, rad, shadowPaint)
+            canvas.drawRoundRect(r, rad, rad, keyPaint)
 
-            val label = displayLabel(k)
-            textPaint.color = if (k.type == KeyType.ENTER) t.onAccent else t.text
-            textPaint.textSize = labelScale * density * when {
-                k.type == KeyType.SPACE -> 13f
-                label.length > 2 -> 14f
-                k.type != KeyType.CHAR -> 20f
-                else -> 22f
+            // Line icons for the special keys in the Gboard look
+            val icon = if (gStyle) iconFor(k) else null
+            if (icon != null) {
+                iconPaint.color = when {
+                    k.type == KeyType.SHIFT && shift == ShiftState.LOCKED -> t.accent
+                    else -> t.text
+                }
+                val size = minOf(r.height() * 0.55f, 24f * density) * (if (k.type == KeyType.EMOJI || k.type == KeyType.LANGUAGE) 1.05f else 1f)
+                com.omnikey.keyboard.ui.Icons.draw(canvas, icon, r.centerX(), r.centerY(), size, iconPaint)
+            } else {
+                val label = displayLabel(k)
+                textPaint.color = if (k.type == KeyType.ENTER && !gStyle) t.onAccent else t.text
+                textPaint.textSize = labelScale * density * when {
+                    k.type == KeyType.SPACE -> 14f
+                    label.length > 2 -> 15f
+                    k.type != KeyType.CHAR -> 20f
+                    gStyle -> 23f
+                    else -> 22f
+                }
+                if (k.type == KeyType.SPACE) textPaint.color = t.hint
+                if (k.type == KeyType.SHIFT && shift == ShiftState.LOCKED) textPaint.color = t.accent
+                val cy = r.centerY() - (textPaint.descent() + textPaint.ascent()) / 2
+                canvas.drawText(label, r.centerX(), cy, textPaint)
             }
-            if (k.type == KeyType.SPACE) textPaint.color = t.hint
-            if (k.type == KeyType.SHIFT && shift == ShiftState.LOCKED) textPaint.color = t.accent
-            val cy = r.centerY() - (textPaint.descent() + textPaint.ascent()) / 2
-            canvas.drawText(label, r.centerX(), cy, textPaint)
 
             if (showHints && k.hint != null) {
-                canvas.drawText(k.hint, r.right - 4f * density, r.top + 12f * density, hintPaint)
+                canvas.drawText(k.hint, r.right - 5f * density, r.top + 12f * density, hintPaint)
             }
         }
 
@@ -207,6 +228,26 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             path.moveTo(swipePoints[0].x, swipePoints[0].y)
             for (i in 1 until swipePoints.size) path.lineTo(swipePoints[i].x, swipePoints[i].y)
             canvas.drawPath(path, trailPaint)
+        }
+    }
+
+    private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private fun iconFor(k: Key): String? {
+        val I = com.omnikey.keyboard.ui.Icons
+        return when (k.type) {
+            KeyType.SHIFT -> when (shift) { ShiftState.OFF -> I.SHIFT; ShiftState.ON -> I.SHIFT_ON; ShiftState.LOCKED -> I.CAPS_LOCK }
+            KeyType.DELETE -> I.BACKSPACE
+            KeyType.EMOJI -> I.EMOJI
+            KeyType.LANGUAGE -> I.GLOBE
+            KeyType.ENTER -> when (listener.enterLabel()) {
+                "🔍" -> I.SEARCH
+                "➤" -> I.SEND
+                "➜", "⇥" -> I.ARROW
+                "✓" -> I.CHECK
+                else -> I.ENTER
+            }
+            else -> null
         }
     }
 

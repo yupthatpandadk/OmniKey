@@ -21,6 +21,8 @@ data class KeyboardTheme(
     val stripBackground: Int,
     val keyBorder: Int,
     val backgroundImage: Bitmap? = null,
+    /** Flat Gboard look: no shadows, pill-shaped ?123/enter, line icons, special-coloured enter. */
+    val gboardStyle: Boolean = false,
 ) {
     /** Text that sits on top of the accent colour (enter key, chips). */
     val onAccent: Int get() = if (ColorUtils.calculateLuminance(accent) > 0.55) Color.BLACK else Color.WHITE
@@ -30,7 +32,13 @@ data class KeyboardTheme(
 object Themes {
     private fun c(hex: String) = Color.parseColor(hex)
 
+    private val gboardDark = KeyboardTheme("gboard_dark", "Gboard Dark", c("#1B1C21"), c("#2F3036"), c("#46474E"), c("#3E4559"), c("#E3E3E8"), c("#A3A6AE"), c("#A8C7FA"), c("#1B1C21"), c("#1B1C21"), gboardStyle = true)
+    private val gboardLight = KeyboardTheme("gboard_light", "Gboard Light", c("#EDEFF5"), c("#FFFFFF"), c("#D6DAE2"), c("#D3DCEB"), c("#1F1F1F"), c("#5F6368"), c("#0B57D0"), c("#EDEFF5"), c("#EDEFF5"), gboardStyle = true)
+
     val presets: List<KeyboardTheme> = listOf(
+        gboardDark.copy(id = "gboard", name = "Gboard (follows dark mode)"),
+        gboardDark,
+        gboardLight,
         KeyboardTheme("midnight", "Midnight", c("#12141A"), c("#262A34"), c("#3A4050"), c("#1C1F27"), c("#F2F4F8"), c("#8A90A0"), c("#7C5CFF"), c("#171A21"), c("#0B0C10")),
         KeyboardTheme("light", "Light", c("#E8EAEE"), c("#FFFFFF"), c("#D5D9E0"), c("#C9CED8"), c("#1B1E24"), c("#7A808C"), c("#2563EB"), c("#F1F3F6"), c("#B9BEC8")),
         KeyboardTheme("amoled", "AMOLED Black", c("#000000"), c("#111111"), c("#2A2A2A"), c("#0A0A0A"), c("#FFFFFF"), c("#777777"), c("#22D3EE"), c("#000000"), c("#000000")),
@@ -62,6 +70,11 @@ object Themes {
                     stripBackground = ColorUtils.blendARGB(key, Color.BLACK, 0.5f),
                     keyBorder = ColorUtils.blendARGB(key, Color.BLACK, 0.6f),
                 )
+            }
+            "gboard" -> {
+                val night = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                    android.content.res.Configuration.UI_MODE_NIGHT_YES
+                (if (night) gboardDark else gboardLight).copy(id = "gboard")
             }
             else -> presets.firstOrNull { it.id == prefs.themeId } ?: presets.first()
         }

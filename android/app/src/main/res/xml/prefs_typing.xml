@@ -3,6 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto">
     <PreferenceCategory app:title="Languages" app:iconSpaceReserved="false">
         <MultiSelectListPreference app:key="languages" app:title="Keyboard languages" app:summary="Tap 🌐 on the keyboard to switch" app:entries="@array/language_names" app:entryValues="@array/language_codes" app:defaultValue="@array/language_codes" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat app:key="language_key" app:title="🌐 Language key" app:summary="Off: long-press the space bar to switch language" app:defaultValue="false" app:iconSpaceReserved="false" />
     </PreferenceCategory>
     <PreferenceCategory app:title="Corrections" app:iconSpaceReserved="false">
         <SwitchPreferenceCompat app:key="autocorrect" app:title="Autocorrect" app:summary="Fixes typos when you press space. Backspace right after undoes it." app:defaultValue="true" app:iconSpaceReserved="false" />

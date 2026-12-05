@@ -51,7 +51,8 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString(K_ONE_HANDED, v).apply()
 
     // Look
-    val themeId get() = sp.getString(K_THEME, "midnight") ?: "midnight"
+    val themeId get() = sp.getString(K_THEME, "gboard") ?: "gboard"
+    val languageKey get() = sp.getBoolean(K_LANGUAGE_KEY, false)
     val keyBorders get() = sp.getBoolean(K_KEY_BORDERS, true)
     val keyOpacity get() = sp.getInt(K_KEY_OPACITY, 70)
     val customKeyColor get() = color(K_CUSTOM_KEY, "#2A2F3A")
@@ -88,11 +89,18 @@ class Prefs(context: Context) {
         if (!sp.getBoolean("defaults_v2", false)) {
             sp.edit().putBoolean(K_NUMBER_ROW, false).putInt(K_KEY_HEIGHT, 100).putBoolean("defaults_v2", true).apply()
         }
+        // One-time switch to the Gboard look.
+        if (!sp.getBoolean("defaults_v3", false)) {
+            val e = sp.edit().putBoolean("defaults_v3", true)
+            if ((sp.getString(K_THEME, "midnight") ?: "midnight") == "midnight") e.putString(K_THEME, "gboard")
+            e.apply()
+        }
     }
 
     companion object {
         /** Key row height at 100 %, same as Gboard's default. */
         const val BASE_KEY_HEIGHT_DP = 50f
+        const val K_LANGUAGE_KEY = "language_key"
         const val K_AUTOCORRECT_LEVEL = "autocorrect_level"
         const val K_NEXT_WORD = "next_word"
         const val K_EMOJI_SUGGEST = "emoji_suggestions"
@@ -147,7 +155,7 @@ class Prefs(context: Context) {
         val LOOK_KEYS = setOf(
             K_THEME, K_KEY_BORDERS, K_KEY_OPACITY, K_CUSTOM_KEY, K_CUSTOM_TEXT,
             K_CUSTOM_ACCENT, K_BG_VERSION, K_KEY_HEIGHT, K_NUMBER_ROW, K_LANGUAGES,
-            K_ONE_HANDED, K_HINTS, K_KEY_GAP, K_KEY_RADIUS, K_FONT, K_LABEL_SIZE
+            K_ONE_HANDED, K_HINTS, K_LANGUAGE_KEY, K_KEY_GAP, K_KEY_RADIUS, K_FONT, K_LABEL_SIZE
         )
     }
 }
