@@ -571,11 +571,14 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         openPanel = id
         panelHost.removeAllViews()
         panelHost.setBackgroundColor(if (kbTheme.backgroundImage != null) ColorUtils.setAlphaComponent(kbTheme.background, 235) else kbTheme.background)
-        panelHost.addView(panel.build(), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, panelHeight()))
+        // Emoji, GIFs and emoticons get a tall panel over the toolbar, like Gboard
+        val media = id in MEDIA_PANELS
+        val h = if (media) panelHeight() + dp(44f) + dp(130f) else panelHeight()
+        strip.visibility = if (media) View.GONE else View.VISIBLE
+        panelHost.addView(panel.build(), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h))
         panelHost.visibility = View.VISIBLE
         keyboard.visibility = View.INVISIBLE
-        // Keep the area the same height as the keyboard
-        content.minimumHeight = panelHeight()
+        content.minimumHeight = h
         renderStrip()
     }
 
@@ -591,7 +594,13 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         panelHost.removeAllViews()
         panelHost.visibility = View.GONE
         keyboard.visibility = View.VISIBLE
+        strip.visibility = View.VISIBLE
+        content.minimumHeight = 0
         renderStrip()
+    }
+
+    private companion object {
+        val MEDIA_PANELS = setOf("emoji", "gif", "emoticons")
     }
 
     fun backToKeyboard() {
@@ -729,6 +738,16 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
 
     private fun onDelete() {
         val ic = currentInputConnection ?: return
+        // Like Gboard: backspace right after a swipe removes the whole swiped word
+        if (swipePendingSpace && composing.isNotEmpty()) {
+            swipePendingSpace = false
+            composing.clear()
+            ic.commitText("", 1)
+            suggestions = emptyList()
+            updateShiftFromContext()
+            updateSuggestions()
+            return
+        }
         swipePendingSpace = false
         autoSpaceAdded = false
         val undo = lastAutoCorrect
