@@ -930,15 +930,21 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
 
     // ------------------------------------------------------------------ text helpers
 
+    /** Suggestions show in every text field except passwords (like Gboard). */
     private fun wantsSuggestions(): Boolean {
         val info = currentInputEditorInfo ?: return true
         if (info.inputType and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return false
+        return !isPasswordField()
+    }
+
+    /** Web addresses, emails and "no suggestions" fields are never autocorrected or learned from. */
+    private fun isLiteralField(): Boolean {
+        val info = currentInputEditorInfo ?: return false
         val variation = info.inputType and InputType.TYPE_MASK_VARIATION
-        return variation !in setOf(
-            InputType.TYPE_TEXT_VARIATION_PASSWORD, InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
-            InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD, InputType.TYPE_TEXT_VARIATION_URI,
-            InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
-        ) && info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS == 0
+        return variation in setOf(
+            InputType.TYPE_TEXT_VARIATION_URI, InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+            InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_FILTER,
+        ) || info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0
     }
 
     private fun isPasswordField(): Boolean {
@@ -964,14 +970,14 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         val ic = currentInputConnection ?: return
         val typed = composing.toString()
         var final = typed
-        if (autocorrect && prefs.autoCorrect && !swipePendingSpace) {
+        if (autocorrect && prefs.autoCorrect && !swipePendingSpace && !isLiteralField()) {
             dictionary?.autoCorrect(typed, prefs.autoCorrectLevel)?.let { fixed ->
                 final = fixed
                 lastAutoCorrect = typed to fixed
             }
         }
         ic.commitText(final, 1)
-        if (prefs.learnWords && final == typed && !isIncognito()) dictionary?.learn(typed)
+        if (prefs.learnWords && final == typed && !isIncognito() && !isLiteralField()) dictionary?.learn(typed)
         composing.clear()
         suggestions = emptyList()
     }
