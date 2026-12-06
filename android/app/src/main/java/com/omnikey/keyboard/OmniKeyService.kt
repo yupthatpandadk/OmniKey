@@ -123,7 +123,10 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
     private var internal: InternalInput? = null
 
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> settingsDirty = true }
-    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener { captureClipboard() }
+    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener { onClipChanged() }
+    /** Just-copied text shown as a chip in the toolbar, like Gboard. */
+    private var recentClip: String? = null
+    private var recentClipTime = 0L
 
     // ------------------------------------------------------------------ lifecycle
 
@@ -379,6 +382,43 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
                 }
                 strip.addView(tv, LinearLayout.LayoutParams(0, dp(40f), 1f))
                 strip.addView(stripButton("✓", accent = true) { useLiveResult() })
+            }
+            openPanel == null && composing.isEmpty() && recentClipFresh() -> {
+                // Gboard: "📋 just copied text" chip — tap to paste
+                val I = com.omnikey.keyboard.ui.Icons
+                strip.addView(com.omnikey.keyboard.ui.IconView(this, I.GRID, t.text, 0, 22f).apply {
+                    background = Ui.ripple(Ui.rounded(0, dp(20f).toFloat()), t)
+                    setOnClickListener { feedback(); onToolTapped("more") }
+                }, LinearLayout.LayoutParams(dp(48f), dp(42f)))
+                strip.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+                val clipText = recentClip.orEmpty()
+                val chip = Ui.row(this).apply {
+                    setPadding(dp(12f), 0, dp(16f), 0)
+                    background = Ui.ripple(Ui.rounded(t.specialKey, dp(20f).toFloat()), t)
+                    addView(com.omnikey.keyboard.ui.IconView(this@OmniKeyService, I.CLIPBOARD, t.text, 0, 18f), LinearLayout.LayoutParams(dp(24f), dp(24f)))
+                    addView(TextView(this@OmniKeyService).apply {
+                        text = clipText.replace(Regex("\\s+"), " ").trim()
+                        setTextColor(t.text)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                        maxWidth = dp(190f)
+                        setPadding(dp(8f), 0, 0, 0)
+                    })
+                    setOnClickListener {
+                        feedback()
+                        commitComposing()
+                        commit(clipText)
+                        recentClip = null
+                        updateShiftFromContext(); updateSuggestions()
+                    }
+                    setOnLongClickListener { recentClip = null; renderStrip(); true }
+                }
+                strip.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40f)))
+                strip.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+                strip.addView(com.omnikey.keyboard.ui.IconView(this, I.SPARKLE, t.text, t.specialKey, 22f).apply {
+                    setOnClickListener { feedback(); onToolTapped("ai") }
+                }, LinearLayout.LayoutParams(dp(52f), dp(44f)).apply { marginEnd = dp(2f) })
             }
             openPanel == null && (suggestions.isNotEmpty() || aiBusy) -> {
                 strip.addView(stripButton("⋯") { suggestions = emptyList(); aiJob?.cancel(); aiBusy = false; renderStrip() })
@@ -681,6 +721,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         val ic = currentInputConnection ?: return
         val ch = if (shiftState != ShiftState.OFF && currentLayout?.isLetters == true) label.uppercase() else label
         lastAutoCorrect = null
+        recentClip = null // like Gboard, the copied-text chip goes away once you type
         // "word ." → "word. " when OmniKey added the space itself
         if (autoSpaceAdded && composing.isEmpty() && ch.length == 1 && ch[0] in ".,!?;:" &&
             ic.getTextBeforeCursor(1, 0)?.toString() == " "
@@ -1161,6 +1202,25 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
     }
 
     // ------------------------------------------------------------------ clipboard
+
+    private fun recentClipFresh() =
+        recentClip != null && System.currentTimeMillis() - recentClipTime < 90_000
+
+    /** Something was just copied: save it to history and offer it as a chip. */
+    private fun onClipChanged() {
+        captureClipboard()
+        if (isIncognito()) return
+        runCatching {
+            val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+            val clip = cm.primaryClip ?: return
+            if (Build.VERSION.SDK_INT >= 33 && clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true) return
+            val text = clip.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
+            if (text.isEmpty()) return
+            recentClip = text
+            recentClipTime = System.currentTimeMillis()
+            if (::strip.isInitialized && composing.isEmpty()) renderStrip()
+        }
+    }
 
     private fun captureClipboard() {
         if (!prefs.clipboardHistory || isIncognito()) return
