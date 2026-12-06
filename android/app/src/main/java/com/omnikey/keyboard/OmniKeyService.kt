@@ -847,14 +847,26 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         updateShiftFromContext(); updateSuggestions()
     }
 
+    /** Words that often follow the previous word get a small bonus when decoding a swipe. */
+    private fun swipeContext(): Map<String, Double> {
+        val model = nextWordModel ?: return emptyMap()
+        val before = (currentInputConnection?.getTextBeforeCursor(120, 0)?.toString().orEmpty() +
+            (if (swipePendingSpace) " " + composing else "")).trimEnd()
+        val prev = if (before.isEmpty() || before.last() in ".!?\n") NextWordModel.START
+        else Regex("[\\p{L}']+$").find(before)?.value ?: return emptyMap()
+        return model.predict(prev, 8).mapIndexed { i, w -> w to (0.6 - i * 0.06) }.toMap()
+    }
+
     override fun onSwipe(path: String) {
         val d = dictionary ?: return
         val inp = internal
         val g = pendingGesture
         pendingGesture = null
+        val ctxWords = if (g != null) swipeContext() else emptyMap()
         scope.launch {
             val words = withContext(Dispatchers.Default) {
-                (if (g != null) d.decodeGesture(g.points, g.centers, g.keyWidth) else emptyList()).ifEmpty { d.decodeSwipe(path) }
+                (if (g != null) d.decodeGesture(g.points, g.centers, g.keyWidth, context = ctxWords) else emptyList())
+                    .ifEmpty { d.decodeSwipe(path) }
             }
             if (words.isEmpty()) return@launch
             val first = applyShiftCase(words.first())

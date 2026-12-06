@@ -74,7 +74,6 @@ Get a free API key at developers.giphy.com and paste it in settings → GIFs.
 
 ## Word lists
 
-- English: ~97,000 words (common words ranked first) from the system Hunspell dictionary.
-- Danish: a starter list of common words. OmniKey learns every word you type twice, and on iPhone Apple's Danish spell checker fills in.
-
-To use a bigger list, put `word<TAB>frequency(1-255)` lines in `android/app/src/main/assets/words_da.txt` and `ios/Keyboard/Resources/words_da.txt`.
+- English: ~123,000 words, Danish: ~90,000 words, ranked by how often they are used.
+- Frequencies come from [FrequencyWords](https://github.com/hermitdave/FrequencyWords) by Hermit Dave (OpenSubtitles 2018), licensed [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). English spelling coverage is topped up from the Hunspell en_US dictionary.
+- Rebuild with `python3 tools/gen_words.py [path/to/FrequencyWords/content/2018]`.

@@ -210,9 +210,13 @@ class Dictionary(private val context: Context, val language: String) {
      * path with the ideal path through each candidate word's keys. Frequency only breaks ties.
      * [centers] maps each letter to its key centre; [keyW] is one key's width in pixels.
      */
-    fun decodeGesture(points: List<android.graphics.PointF>, centers: Map<Char, android.graphics.PointF>, keyW: Float, max: Int = 5): List<String> {
+    fun decodeGesture(
+        points: List<android.graphics.PointF>, centers: Map<Char, android.graphics.PointF>, keyW: Float,
+        max: Int = 5, context: Map<String, Double> = emptyMap(),
+    ): List<String> {
         if (!loaded || points.size < 2 || centers.isEmpty()) return emptyList()
-        val user = resample(points.map { it.x to it.y }, 48)
+        val user = resample(points.map { it.x to it.y }, N)
+        val userBox = box(user)
         val start = points.first(); val end = points.last()
         fun near(p: android.graphics.PointF, radius: Float) =
             centers.filter { (_, c) -> kotlin.math.hypot(c.x - p.x, c.y - p.y) <= radius }.keys
@@ -236,17 +240,41 @@ class Dictionary(private val context: Context, val language: String) {
                 for (k in 1 until ideal.size) idealLen += kotlin.math.hypot(ideal[k].first - ideal[k - 1].first, ideal[k].second - ideal[k - 1].second)
                 if (idealLen > pathLen * 1.8f + keyW || idealLen < pathLen * 0.45f - keyW) continue
                 // Every letter must be passed close by, in order
-                if (!passesNear(ideal, points, keyW * 1.3f)) continue
-                val idealPts = resample(ideal, 48)
-                var dist = 0.0
-                for (k in user.indices) dist += kotlin.math.hypot((user[k].first - idealPts[k].first).toDouble(), (user[k].second - idealPts[k].second).toDouble())
-                dist /= user.size * keyW
+                if (!passesNear(ideal, points, keyW * 1.5f)) continue
+                val idealPts = resample(ideal, N)
+                // 1) Location: how far your finger was from the ideal path, start and end count double
+                var loc = 0.0; var wsum = 0.0
+                for (k in user.indices) {
+                    val wgt = if (k < 4 || k >= N - 4) 2.0 else 1.0
+                    loc += wgt * kotlin.math.hypot((user[k].first - idealPts[k].first).toDouble(), (user[k].second - idealPts[k].second).toDouble())
+                    wsum += wgt
+                }
+                loc /= wsum * keyW
+                // 2) Shape: same comparison after moving/scaling the ideal path onto your swipe
+                val ib = box(idealPts)
+                val sx = if (ib[2] > 1f) userBox[2] / ib[2] else 1f
+                val sy = if (ib[3] > 1f) userBox[3] / ib[3] else 1f
+                var shape = 0.0
+                for (k in user.indices) {
+                    val ix = userBox[0] + (idealPts[k].first - ib[0]) * sx
+                    val iy = userBox[1] + (idealPts[k].second - ib[1]) * sy
+                    shape += kotlin.math.hypot((user[k].first - ix).toDouble(), (user[k].second - iy).toDouble())
+                }
+                shape /= N * keyW
+                val dist = 0.55 * loc + 0.45 * shape
                 val f = (freq[w] ?: 1).coerceAtLeast(1)
-                val score = -dist * 3.0 + kotlin.math.ln(f / 255.0) * 0.35
+                val score = -dist * 3.5 + kotlin.math.ln(f / 255.0) * 0.4 + (context[w] ?: 0.0)
                 results += w to score
             }
         }
         return results.sortedByDescending { it.second }.take(max).map { it.first }
+    }
+
+    /** min x, min y, width, height */
+    private fun box(pts: List<Pair<Float, Float>>): FloatArray {
+        var minX = Float.MAX_VALUE; var minY = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
+        pts.forEach { (x, y) -> if (x < minX) minX = x; if (y < minY) minY = y; if (x > maxX) maxX = x; if (y > maxY) maxY = y }
+        return floatArrayOf(minX, minY, maxX - minX, maxY - minY)
     }
 
     private fun passesNear(ideal: List<Pair<Float, Float>>, pts: List<android.graphics.PointF>, radius: Float): Boolean {
@@ -318,6 +346,7 @@ class Dictionary(private val context: Context, val language: String) {
 
     companion object {
         const val LEARN_THRESHOLD = 2
+        private const val N = 48
 
         fun matchCase(typed: String, word: String): String = when {
             typed.length > 1 && typed.all { !it.isLetter() || it.isUpperCase() } -> word.uppercase()
