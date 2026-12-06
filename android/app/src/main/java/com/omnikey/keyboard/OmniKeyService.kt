@@ -573,7 +573,11 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         panelHost.setBackgroundColor(if (kbTheme.backgroundImage != null) ColorUtils.setAlphaComponent(kbTheme.background, 235) else kbTheme.background)
         // Emoji, GIFs and emoticons get a tall panel over the toolbar, like Gboard
         val media = id in MEDIA_PANELS
-        val h = if (media) panelHeight() + dp(44f) + dp(130f) else panelHeight()
+        val h = when {
+            media -> panelHeight() + dp(44f) + dp(130f)
+            id == "clipboard" -> panelHeight() + dp(80f)
+            else -> panelHeight()
+        }
         strip.visibility = if (media) View.GONE else View.VISIBLE
         panelHost.addView(panel.build(), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h))
         panelHost.visibility = View.VISIBLE

@@ -66,12 +66,20 @@ abstract class Panel(protected val host: OmniKeyService) {
     /** Standard bottom bar: ABC on the left, extra buttons, ⌫ on the right. */
     protected fun bottomBar(vararg extra: Pair<String, () -> Unit>, withDelete: Boolean = true): LinearLayout =
         Ui.row(ctx).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46f))
-            addView(Ui.iconButton(ctx, t, "ABC", 1.3f) { host.feedback(); host.backToKeyboard() })
-            extra.forEach { (label, action) -> addView(Ui.iconButton(ctx, t, label) { host.feedback(); action() }) }
-            if (withDelete) addView(Ui.iconButton(ctx, t, "⌫", 1.3f) {
-                host.feedback()
-                host.sendKey(android.view.KeyEvent.KEYCODE_DEL)
-            })
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48f))
+            setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
+            fun pill(label: String, weight: Float, bg: Int, onClick: () -> Unit) = addView(android.widget.TextView(ctx).apply {
+                text = label; setTextColor(t.text); textSize = 15f; gravity = android.view.Gravity.CENTER
+                maxLines = 1
+                background = Ui.ripple(Ui.rounded(bg, dp(20f).toFloat()), t)
+                setOnClickListener { host.feedback(); onClick() }
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight).apply { marginStart = dp(3f); marginEnd = dp(3f) })
+            pill("ABC", 1.1f, t.specialKey) { host.backToKeyboard() }
+            extra.forEach { (label, action) -> pill(label, 1.3f, t.key, action) }
+            if (extra.isEmpty()) addView(View(ctx), LinearLayout.LayoutParams(0, 1, 2.5f))
+            if (withDelete) addView(com.omnikey.keyboard.ui.IconView(ctx, com.omnikey.keyboard.ui.Icons.BACKSPACE, t.text, 0, 22f).apply {
+                background = Ui.ripple(Ui.rounded(t.specialKey, dp(20f).toFloat()), t)
+                setOnClickListener { host.feedback(); host.sendKey(android.view.KeyEvent.KEYCODE_DEL) }
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.1f).apply { marginStart = dp(3f); marginEnd = dp(3f) })
         }
 }
