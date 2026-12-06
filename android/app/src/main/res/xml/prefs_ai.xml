@@ -3,9 +3,9 @@
     xmlns:app="http://schemas.android.com/apk/res-auto">
     <PreferenceCategory app:title="Connection" app:iconSpaceReserved="false">
         <ListPreference app:key="ai_provider" app:title="AI type" app:entries="@array/ai_provider_names" app:entryValues="@array/ai_provider_values" app:defaultValue="ollama" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
-        <EditTextPreference app:key="ai_url" app:title="Server address" app:defaultValue="https://api.nordicnode.org" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
+        <EditTextPreference app:key="ai_url" app:title="Server address" app:summary="Empty = the server built into the app" app:iconSpaceReserved="false" />
         <Preference app:key="choose_model" app:title="Model" app:summary="Pick from the models on your server" app:iconSpaceReserved="false" />
-        <EditTextPreference app:key="ai_key" app:title="API key (optional)" app:summary="Only needed for OpenAI-compatible servers" app:iconSpaceReserved="false" />
+        <EditTextPreference app:key="ai_key" app:title="API key (optional)" app:summary="Empty = the key built into the app, if any" app:iconSpaceReserved="false" />
         <Preference app:key="ai_test" app:title="Test AI connection" app:iconSpaceReserved="false" />
     </PreferenceCategory>
     <PreferenceCategory app:title="Style" app:iconSpaceReserved="false">

@@ -37,6 +37,19 @@ tools/     scripts that rebuild the word lists and emoji data
 
 Every push builds a debug APK in GitHub Actions → *Build* → artifact **OmniKey-android-debug**.
 
+### GitHub secrets (Settings → Secrets and variables → Actions)
+
+| Secret | What it is |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | Signing key (base64 of `omnikey-release.jks`). Same key every build, so updates install over the old app |
+| `ANDROID_KEYSTORE_PASSWORD` | Password for the signing key |
+| `ANDROID_KEY_ALIAS` | `omnikey` (optional) |
+| `GIPHY_API_KEY` | Built-in GIPHY key, so GIFs work without typing it in settings |
+| `OLLAMA_URL` | Built-in AI server, e.g. your Ollama address |
+| `OLLAMA_API_KEY` | Built-in AI key, if your server needs one (optional) |
+
+Keys typed in the app's settings always win over the built-in ones. Values built into the APK can be read by anyone who has the APK file, so only share the APK with people you trust.
+
 ## iPhone
 
 1. On a Mac: `brew install xcodegen`, then `cd ios && xcodegen generate`.

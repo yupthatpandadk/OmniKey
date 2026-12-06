@@ -69,11 +69,11 @@ class Prefs(context: Context) {
 
     // AI
     val aiProvider get() = sp.getString(K_AI_PROVIDER, "ollama") ?: "ollama"
-    val aiUrl get() = (sp.getString(K_AI_URL, DEFAULT_AI_URL) ?: DEFAULT_AI_URL).trim().trimEnd('/')
+    val aiUrl get() = (sp.getString(K_AI_URL, "") ?: "").trim().trimEnd('/').ifEmpty { DEFAULT_AI_URL.trimEnd('/') }
     /** Empty = pick the first model the server has. */
     val aiModel get() = (sp.getString(K_AI_MODEL, "") ?: "").trim()
     fun setAiModel(m: String) = sp.edit().putString(K_AI_MODEL, m).apply()
-    val aiKey get() = (sp.getString(K_AI_KEY, "") ?: "").trim()
+    val aiKey get() = (sp.getString(K_AI_KEY, "") ?: "").trim().ifEmpty { BuildConfig.DEFAULT_AI_KEY }
     val aiTemperature get() = sp.getInt(K_AI_TEMPERATURE, 40) / 100.0
     val aiPersona get() = (sp.getString(K_AI_PERSONA, "") ?: "").trim()
     val aiStripButton get() = sp.getBoolean(K_AI_STRIP, true)
@@ -81,7 +81,7 @@ class Prefs(context: Context) {
         get() = sp.getString(K_TRANSLATE_TARGET, "English") ?: "English"
 
     // GIFs
-    val giphyKey get() = (sp.getString(K_GIPHY_KEY, "") ?: "").trim()
+    val giphyKey get() = (sp.getString(K_GIPHY_KEY, "") ?: "").trim().ifEmpty { BuildConfig.GIPHY_KEY }
     val gifRating get() = sp.getString(K_GIF_RATING, "pg-13") ?: "pg-13"
 
     fun setTranslateTarget(v: String) = sp.edit().putString(K_TRANSLATE_TARGET, v).apply()
@@ -108,7 +108,7 @@ class Prefs(context: Context) {
 
     companion object {
         /** Your own Ollama server. */
-        const val DEFAULT_AI_URL = "https://api.nordicnode.org"
+        val DEFAULT_AI_URL: String = BuildConfig.DEFAULT_AI_URL
         /** Key row height at 100 %, same as Gboard's default. */
         const val BASE_KEY_HEIGHT_DP = 50f
         const val K_LANGUAGE_KEY = "language_key"

@@ -3,6 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// Values come from GitHub secrets in CI (see README). Empty when building locally.
+fun env(name: String) = (System.getenv(name) ?: "").replace("\\", "").replace("\"", "")
+
 android {
     namespace = "com.omnikey.keyboard"
     compileSdk = 35
@@ -13,12 +16,29 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0.0"
+        buildConfigField("String", "GIPHY_KEY", "\"${env("GIPHY_API_KEY")}\"")
+        buildConfigField("String", "DEFAULT_AI_URL", "\"${env("OLLAMA_URL")}\"")
+        buildConfigField("String", "DEFAULT_AI_KEY", "\"${env("OLLAMA_API_KEY")}\"")
+    }
+
+    val keystorePath = System.getenv("OMNIKEY_KEYSTORE_FILE")
+    signingConfigs {
+        if (keystorePath != null && file(keystorePath).exists()) {
+            create("release") {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")?.ifEmpty { null } ?: "omnikey"
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")?.ifEmpty { null } ?: System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            // Same key every build, so updates install over the old app.
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
     compileOptions {
