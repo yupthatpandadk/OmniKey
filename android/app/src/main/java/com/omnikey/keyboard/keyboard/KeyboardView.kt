@@ -87,6 +87,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
     }
     private val bgRect = Rect()
+    private val bgPaint = Paint()
 
     // ---- touch state ----
     private val uiHandler = Handler(Looper.getMainLooper())
@@ -158,7 +159,10 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             bgRect.set(sx, sy, sx + sw, sy + sh)
             canvas.drawBitmap(img, bgRect, Rect(0, 0, width, height), null)
         } else {
-            canvas.drawColor(t.background)
+            // Only our own area: drawColor would also paint over the suggestion strip,
+            // because parents don't clip us (so key pop-ups can rise above the top row).
+            bgPaint.color = t.background
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
         }
 
         val gap = keyGapDp * density
