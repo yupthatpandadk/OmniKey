@@ -88,12 +88,12 @@ class ClipboardPanel(host: OmniKeyService) : Panel(host) {
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             })
-            texts.addView(TextView(ctx).apply {
+            // A named pin shows only its name; tapping still pastes the hidden text.
+            if (clip.name == null) texts.addView(TextView(ctx).apply {
                 text = clip.text
-                if (clip.name != null) alpha = 0.75f
                 setTextColor(t.text)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-                maxLines = if (clip.name != null) 1 else 3
+                maxLines = 3
                 ellipsize = TextUtils.TruncateAt.END
             })
             texts.addView(Ui.label(ctx, t, (if (clip.pinned) "📌 " else "") +
