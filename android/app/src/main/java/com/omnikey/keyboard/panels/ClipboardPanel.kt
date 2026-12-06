@@ -25,8 +25,15 @@ class ClipboardPanel(host: OmniKeyService) : Panel(host) {
         tabs.addView(Ui.chip(ctx, t, "📌 Pinned", selected = pinnedOnly) { pinnedOnly = true; host.showPanel("clipboard") })
         tabs.addView(Ui.chip(ctx, t, "＋ New pin") {
             host.startInternalInput("Text to pin (address, email, reply…)") { text ->
-                if (text.isNotBlank()) { host.clipStore.addPinned(text); pinnedOnly = true }
+                if (text.isBlank()) return@startInternalInput
+                pinnedOnly = true
+                // Then an optional name for it
+                val id = host.clipStore.addPinned(text) ?: return@startInternalInput
                 host.showPanel("clipboard")
+                host.startInternalInput("Name it (optional), e.g. My email") { name ->
+                    host.clipStore.rename(id, name)
+                    host.showPanel("clipboard")
+                }
             }
         })
         tabs.addView(Ui.chip(ctx, t, "🧹 Clear") {
@@ -73,19 +80,38 @@ class ClipboardPanel(host: OmniKeyService) : Panel(host) {
             val row = holder.itemView as LinearLayout
             row.removeAllViews()
             val texts = Ui.column(ctx)
+            if (clip.name != null) texts.addView(TextView(ctx).apply {
+                text = clip.name
+                setTextColor(t.text)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            })
             texts.addView(TextView(ctx).apply {
                 text = clip.text
+                if (clip.name != null) alpha = 0.75f
                 setTextColor(t.text)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-                maxLines = 3
+                maxLines = if (clip.name != null) 1 else 3
                 ellipsize = TextUtils.TruncateAt.END
             })
             texts.addView(Ui.label(ctx, t, (if (clip.pinned) "📌 " else "") +
                 DateUtils.getRelativeTimeSpanString(clip.time), 11f, t.hint))
             row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (clip.pinned) row.addView(small("✏️") { rename(clip) })
             row.addView(small(if (clip.pinned) "📍" else "📌") { host.clipStore.togglePin(clip.id); host.showPanel("clipboard") })
             row.addView(small("🗑") { host.clipStore.delete(clip.id); host.showPanel("clipboard") })
             row.setOnClickListener { host.feedback(); host.commitFromPanel(clip.text) }
+            row.setOnLongClickListener { if (clip.pinned) rename(clip); true }
+        }
+    }
+
+    /** Give a pinned item its own name, e.g. "My address". Empty name = show the text. */
+    private fun rename(clip: Clip) {
+        host.startInternalInput("Name for this pin, e.g. My address", clip.name.orEmpty()) { name ->
+            host.clipStore.rename(clip.id, name)
+            host.showPanel("clipboard")
         }
     }
 
