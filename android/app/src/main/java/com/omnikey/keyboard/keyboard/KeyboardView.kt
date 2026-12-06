@@ -34,6 +34,10 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         fun onKey(key: Key)
         fun onText(text: String)
         fun onSwipe(path: String)
+        /** Full gesture: finger points, letter→key centre, key width. Default falls back to [onSwipe]. */
+        fun onGesture(path: String, points: List<PointF>, centers: Map<Char, PointF>, keyWidth: Float) = onSwipe(path)
+        /** Slide left from ⌫ deletes words; [words] is how many so far. */
+        fun onDeleteWords(words: Int) {}
         fun onCursor(steps: Int)
         fun onSpaceLongPress()
         fun onPress()
@@ -96,7 +100,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private val swipePoints = mutableListOf<PointF>()
     private val swipeKeys = StringBuilder()
 
-    private enum class Mode { NONE, TAP, POPUP, SWIPE, CURSOR, REPEAT_DELETE }
+    private enum class Mode { NONE, TAP, POPUP, SWIPE, CURSOR, REPEAT_DELETE, DELETE_SWIPE }
+    private var deletedWords = 0
 
     private val longPressRunnable = Runnable { onLongPress() }
     private val repeatRunnable = object : Runnable {
@@ -238,10 +243,15 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         if (showTrail && mode == Mode.SWIPE && swipePoints.size > 1) {
             trailPaint.color = ColorUtils.setAlphaComponent(t.accent, 200)
             trailPaint.strokeWidth = 6f * density
-            val path = Path()
-            path.moveTo(swipePoints[0].x, swipePoints[0].y)
-            for (i in 1 until swipePoints.size) path.lineTo(swipePoints[i].x, swipePoints[i].y)
-            canvas.drawPath(path, trailPaint)
+            // Gboard-style trail: only the last part, thinner and fainter towards the tail
+            val from = maxOf(1, swipePoints.size - 40)
+            val count = swipePoints.size - from
+            for (i in from until swipePoints.size) {
+                val f = (i - from + 1).toFloat() / count
+                trailPaint.alpha = (60 + 180 * f).toInt()
+                trailPaint.strokeWidth = (2f + 5f * f) * density
+                canvas.drawLine(swipePoints[i - 1].x, swipePoints[i - 1].y, swipePoints[i].x, swipePoints[i].y, trailPaint)
+            }
         }
     }
 
@@ -368,7 +378,12 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         val dist = hypot(x - downX, y - downY)
         when (mode) {
             Mode.TAP -> {
-                if (b.key.type == KeyType.SPACE && abs(x - downX) > dp(14f)) {
+                if (b.key.type == KeyType.DELETE && downX - x > dp(20f)) {
+                    // Gboard: slide left from ⌫ to delete whole words
+                    uiHandler.removeCallbacks(longPressRunnable)
+                    mode = Mode.DELETE_SWIPE
+                    deletedWords = 0
+                } else if (b.key.type == KeyType.SPACE && abs(x - downX) > dp(14f)) {
                     uiHandler.removeCallbacks(longPressRunnable)
                     mode = Mode.CURSOR
                     lastCursorX = x
@@ -384,6 +399,13 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                         uiHandler.removeCallbacks(longPressRunnable)
                         pressed = nb
                     }
+                }
+            }
+            Mode.DELETE_SWIPE -> {
+                val words = ((downX - x - dp(20f)) / dp(28f)).toInt() + 1
+                if (words > deletedWords) {
+                    repeat(words - deletedWords) { listener.onDeleteWords(1) }
+                    deletedWords = words
                 }
             }
             Mode.CURSOR -> {
@@ -448,7 +470,18 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             when (mode) {
                 Mode.TAP -> listener.onKey(b.key)
                 Mode.POPUP -> popupOptions.getOrNull(popupIndex)?.let { listener.onText(it) }
-                Mode.SWIPE -> if (swipeKeys.length >= 2) listener.onSwipe(swipeKeys.toString()) else listener.onKey(b.key)
+                Mode.SWIPE -> if (swipeKeys.length >= 2) {
+                    val centers = HashMap<Char, PointF>()
+                    var kw = 0f
+                    boxes.forEach { kb ->
+                        val l = kb.key.label
+                        if (kb.key.type == KeyType.CHAR && l.length == 1 && l[0].isLetter()) {
+                            centers[l[0]] = PointF(kb.rect.centerX(), kb.rect.centerY()); kw = kb.rect.width()
+                        }
+                    }
+                    listener.onGesture(swipeKeys.toString(), swipePoints.toList(), centers, kw)
+                } else listener.onKey(b.key)
+                Mode.DELETE_SWIPE -> {}
                 else -> {}
             }
         }

@@ -205,6 +205,94 @@ class Dictionary(private val context: Context, val language: String) {
         return results.sortedByDescending { it.second }.take(max).map { it.first }
     }
 
+    /**
+     * Gboard-style gesture decoding: compares the shape and position of your finger's
+     * path with the ideal path through each candidate word's keys. Frequency only breaks ties.
+     * [centers] maps each letter to its key centre; [keyW] is one key's width in pixels.
+     */
+    fun decodeGesture(points: List<android.graphics.PointF>, centers: Map<Char, android.graphics.PointF>, keyW: Float, max: Int = 5): List<String> {
+        if (!loaded || points.size < 2 || centers.isEmpty()) return emptyList()
+        val user = resample(points.map { it.x to it.y }, 48)
+        val start = points.first(); val end = points.last()
+        fun near(p: android.graphics.PointF, radius: Float) =
+            centers.filter { (_, c) -> kotlin.math.hypot(c.x - p.x, c.y - p.y) <= radius }.keys
+        val starts = near(start, keyW * 1.1f).ifEmpty { setOf(centers.minByOrNull { (_, c) -> kotlin.math.hypot(c.x - start.x, c.y - start.y) }!!.key) }
+        val ends = near(end, keyW * 1.25f)
+        // Total length of the finger path, in keys
+        var pathLen = 0f
+        for (i in 1 until points.size) pathLen += kotlin.math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y)
+        val results = ArrayList<Pair<String, Double>>()
+        for (first in starts) {
+            val key = first.toString()
+            var i = lowerBound(key)
+            while (i < sorted.size && sorted[i].startsWith(key)) {
+                val w = sorted[i]; i++
+                if (w.length < 2 || w.length > 24) continue
+                if (ends.isNotEmpty() && w.last() !in ends) continue
+                val ideal = w.mapNotNull { ch -> (centers[ch] ?: centers[Proximity.base(ch)])?.let { it.x to it.y } }
+                if (ideal.size != w.length) continue
+                // Quick reject: ideal path length must be roughly the finger path length
+                var idealLen = 0f
+                for (k in 1 until ideal.size) idealLen += kotlin.math.hypot(ideal[k].first - ideal[k - 1].first, ideal[k].second - ideal[k - 1].second)
+                if (idealLen > pathLen * 1.8f + keyW || idealLen < pathLen * 0.45f - keyW) continue
+                // Every letter must be passed close by, in order
+                if (!passesNear(ideal, points, keyW * 1.3f)) continue
+                val idealPts = resample(ideal, 48)
+                var dist = 0.0
+                for (k in user.indices) dist += kotlin.math.hypot((user[k].first - idealPts[k].first).toDouble(), (user[k].second - idealPts[k].second).toDouble())
+                dist /= user.size * keyW
+                val f = (freq[w] ?: 1).coerceAtLeast(1)
+                val score = -dist * 3.0 + kotlin.math.ln(f / 255.0) * 0.35
+                results += w to score
+            }
+        }
+        return results.sortedByDescending { it.second }.take(max).map { it.first }
+    }
+
+    private fun passesNear(ideal: List<Pair<Float, Float>>, pts: List<android.graphics.PointF>, radius: Float): Boolean {
+        var j = 0
+        for (c in ideal) {
+            var found = false
+            while (j < pts.size) {
+                if (kotlin.math.hypot(pts[j].x - c.first, pts[j].y - c.second) <= radius) { found = true; break }
+                j++
+            }
+            if (!found) return false
+        }
+        return true
+    }
+
+    /** Spreads [n] points evenly along a polyline. */
+    private fun resample(src: List<Pair<Float, Float>>, n: Int): List<Pair<Float, Float>> {
+        if (src.size == 1) return List(n) { src[0] }
+        var total = 0f
+        for (i in 1 until src.size) total += kotlin.math.hypot(src[i].first - src[i - 1].first, src[i].second - src[i - 1].second)
+        if (total == 0f) return List(n) { src[0] }
+        val step = total / (n - 1)
+        val out = ArrayList<Pair<Float, Float>>(n)
+        out += src[0]
+        var acc = 0f
+        var prev = src[0]
+        var i = 1
+        while (i < src.size && out.size < n) {
+            val cur = src[i]
+            val seg = kotlin.math.hypot(cur.first - prev.first, cur.second - prev.second)
+            if (acc + seg >= step && seg > 0f) {
+                val t = (step - acc) / seg
+                val q = (prev.first + t * (cur.first - prev.first)) to (prev.second + t * (cur.second - prev.second))
+                out += q
+                prev = q
+                acc = 0f
+            } else {
+                acc += seg
+                prev = cur
+                i++
+            }
+        }
+        while (out.size < n) out += src.last()
+        return out
+    }
+
     private fun isSubsequence(word: String, path: String): Boolean {
         var j = 0
         for (c in word) {

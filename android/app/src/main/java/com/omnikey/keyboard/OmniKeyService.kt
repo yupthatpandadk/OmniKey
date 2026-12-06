@@ -378,7 +378,15 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
             }
             openPanel == null && (suggestions.isNotEmpty() || aiBusy) -> {
                 strip.addView(stripButton("⋯") { suggestions = emptyList(); aiJob?.cancel(); aiBusy = false; renderStrip() })
-                val words = suggestions.filter { it.kind != StripItem.Kind.EMOJI }
+                val list = suggestions.filter { it.kind != StripItem.Kind.EMOJI }
+                // Like Gboard: the best guess sits in the middle
+                // (what you typed, when unknown, stays on the left like Gboard)
+                val words = when {
+                    list.size != 3 -> list
+                    list[0].kind == StripItem.Kind.TYPED -> list
+                    else -> listOf(list[1], list[0], list[2])
+                }
+                val bestIndex = if (list.size == 3) 1 else 0
                 words.forEachIndexed { i, item ->
                     if (i > 0) strip.addView(View(this).apply { setBackgroundColor(ColorUtils.setAlphaComponent(t.hint, 80)) },
                         LinearLayout.LayoutParams(dp(1f), dp(22f)))
@@ -389,8 +397,8 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
                             else -> item.text
                         }
                         setTextColor(if (item.kind == StripItem.Kind.PREDICTION) ColorUtils.blendARGB(t.text, t.hint, 0.25f) else t.text)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (i == 0 && words.size > 1) 17f else 16f)
-                        if (i == 0 && item.kind != StripItem.Kind.TYPED) setTypeface(typeface, android.graphics.Typeface.BOLD)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (i == bestIndex && words.size > 1) 17f else 16f)
+                        if (i == bestIndex && item.kind != StripItem.Kind.TYPED) setTypeface(typeface, android.graphics.Typeface.BOLD)
                         gravity = Gravity.CENTER
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
@@ -786,11 +794,45 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         updateSuggestions()
     }
 
+    private class Gesture(val points: List<android.graphics.PointF>, val centers: Map<Char, android.graphics.PointF>, val keyWidth: Float)
+    private var pendingGesture: Gesture? = null
+
+    override fun onGesture(path: String, points: List<android.graphics.PointF>, centers: Map<Char, android.graphics.PointF>, keyWidth: Float) {
+        pendingGesture = Gesture(points, centers, keyWidth)
+        onSwipe(path)
+    }
+
+    /** Slide left from ⌫: delete the word before the cursor (Gboard gesture). */
+    override fun onDeleteWords(words: Int) {
+        val ic = currentInputConnection ?: return
+        if (internal != null) {
+            val inp = internal!!
+            val trimmed = inp.text.toString().trimEnd()
+            val cut = trimmed.lastIndexOf(' ').let { if (it < 0) 0 else it }
+            inp.text.setLength(cut); renderStrip(); return
+        }
+        feedback()
+        if (composing.isNotEmpty()) { composing.clear(); ic.commitText("", 1) }
+        val before = ic.getTextBeforeCursor(200, 0)?.toString().orEmpty()
+        if (before.isEmpty()) return
+        var n = 0
+        val chars = before.reversed()
+        while (n < chars.length && chars[n].isWhitespace()) n++
+        while (n < chars.length && !chars[n].isWhitespace()) n++
+        ic.deleteSurroundingText(n, 0)
+        lastAutoCorrect = null; autoSpaceAdded = false; swipePendingSpace = false
+        updateShiftFromContext(); updateSuggestions()
+    }
+
     override fun onSwipe(path: String) {
         val d = dictionary ?: return
         val inp = internal
+        val g = pendingGesture
+        pendingGesture = null
         scope.launch {
-            val words = withContext(Dispatchers.Default) { d.decodeSwipe(path) }
+            val words = withContext(Dispatchers.Default) {
+                (if (g != null) d.decodeGesture(g.points, g.centers, g.keyWidth) else emptyList()).ifEmpty { d.decodeSwipe(path) }
+            }
             if (words.isEmpty()) return@launch
             val first = applyShiftCase(words.first())
             if (inp != null) {
