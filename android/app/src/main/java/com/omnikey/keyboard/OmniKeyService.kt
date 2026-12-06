@@ -177,6 +177,10 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
             addView(keyboard, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(panelHost, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
+        // Let key pop-ups draw above the top row, over the strip (like Gboard)
+        root.clipChildren = false
+        content.clipChildren = false
+        keyboard.overflowTopPx = dp(44f).toFloat()
         root.addView(strip)
         root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         // Keep the keys above the phone's navigation bar (Android 15 draws keyboards edge-to-edge).

@@ -63,6 +63,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     /** "off", "left" or "right" — shrinks the keys toward one side. */
     var oneHanded = "off"
         set(value) { field = value; computeBoxes(); invalidate() }
+    /** How far bubbles may draw above this view (the strip above it). Parents must not clip. */
+    var overflowTopPx = 0f
     var keyGapDp = 3f
     var keyRadiusDp = 7f
     var labelScale = 1f
@@ -286,8 +288,9 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private fun drawPreview(canvas: Canvas, b: KeyBox, t: KeyboardTheme) {
         val w = b.rect.width() * 1.1f
         val h = b.rect.height() * 1.15f
-        var top = b.rect.top - h + dp(4f)
-        if (top < 0) top = 0f
+        // Always above the finger, like Gboard: the top row's bubble may draw up over the strip.
+        var top = b.rect.top - h + dp(2f)
+        if (top < -overflowTopPx) top = -overflowTopPx
         val left = b.rect.centerX() - w / 2
         val r = RectF(left, top, left + w, top + h)
         keyPaint.color = t.keyPressed
@@ -452,7 +455,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 var left = b.rect.centerX() - cellW / 2
                 left = min(left, width - w - dp(2f)).coerceAtLeast(dp(2f).toFloat())
                 val h = b.rect.height()
-                val top = (b.rect.top - h).coerceAtLeast(0f)
+                val top = (b.rect.top - h).coerceAtLeast(-overflowTopPx)
                 popupRect = RectF(left, top, left + w, top + h)
                 popupIndex = 0
                 mode = Mode.POPUP
