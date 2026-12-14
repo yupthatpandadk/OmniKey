@@ -47,7 +47,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         fun spaceLabel(): String
     }
 
-    private class KeyBox(val key: Key, val rect: RectF, val row: Int) {
+    private class KeyBox(val key: Key, val rect: RectF, val row: Int, val grouped: Boolean = false) {
         val isSpacer get() = key.type == KeyType.CHAR && key.label.isEmpty()
     }
 
@@ -142,11 +142,11 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         val fullW = width.toFloat()
         val areaW = if (oneHanded == "off") fullW else fullW * 0.82f
         val areaX = when (oneHanded) { "right" -> fullW - areaW; else -> 0f }
-        val maxUnits = l.rows.maxOf { row -> row.sumOf { it.width.toDouble() } }.toFloat()
-        val unitW = areaW / maxUnits
+        // Like Gboard, every row fills the full width (the shift and bottom rows get wider keys)
         l.rows.forEachIndexed { r, row ->
             val rowUnits = row.sumOf { it.width.toDouble() }.toFloat()
-            var x = areaX + (areaW - rowUnits * unitW) / 2f
+            val unitW = areaW / rowUnits
+            var x = areaX
             val top = padTop + r * keyHeightPx
             row.forEach { key ->
                 val w = key.width * unitW
@@ -154,7 +154,21 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 x += w
             }
         }
+        // Gboard number pad: one tall key on the left holding + − * /
+        if (l.id == "numpad" && l.rows.size >= 4) {
+            val firsts = (0..2).map { r -> boxes.first { it.row == r } }
+            boxes.removeAll(firsts.toSet())
+            val union = RectF(firsts[0].rect.left, firsts[0].rect.top, firsts[0].rect.right, firsts[2].rect.bottom)
+            groupRect = union
+            val ops = listOf("+", "-", "*", "/")
+            val h = union.height() / ops.size
+            ops.forEachIndexed { i, op ->
+                boxes += KeyBox(Key(op), RectF(union.left, union.top + i * h, union.right, union.top + (i + 1) * h), i.coerceAtMost(2), grouped = true)
+            }
+        } else groupRect = null
     }
+
+    private var groupRect: RectF? = null
 
     // ------------------------------------------------------------------ drawing
 
@@ -186,9 +200,24 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         val hGap = if (gStyle) gap * 0.8f else gap
         val vGap = if (gStyle) gap * 1.8f else gap
         val lastRow = (layout?.rows?.size ?: 0) - 1
+        groupRect?.let { g ->
+            keyPaint.color = t.specialKey
+            canvas.drawRoundRect(RectF(g.left + hGap, g.top + vGap, g.right - hGap, g.bottom - vGap), radius, radius, keyPaint)
+        }
         for (b in boxes) {
             if (b.isSpacer) continue
             val k = b.key
+            if (b.grouped) {
+                val isPressed = pressed === b && mode != Mode.SWIPE
+                if (isPressed) {
+                    keyPaint.color = t.keyPressed
+                    canvas.drawRoundRect(RectF(b.rect.left + hGap, b.rect.top + vGap / 2, b.rect.right - hGap, b.rect.bottom - vGap / 2), radius, radius, keyPaint)
+                }
+                textPaint.color = t.text
+                textPaint.textSize = labelScale * density * 22f
+                canvas.drawText(k.label, b.rect.centerX(), b.rect.centerY() - (textPaint.descent() + textPaint.ascent()) / 2, textPaint)
+                continue
+            }
             val r = RectF(b.rect.left + hGap, b.rect.top + vGap, b.rect.right - hGap, b.rect.bottom - vGap)
             val isPressed = pressed === b && mode != Mode.SWIPE
             val numpad = layout?.id == "numpad"

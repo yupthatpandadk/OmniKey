@@ -13,7 +13,7 @@ import com.omnikey.keyboard.OmniKeyService
 
 class EmojiPanel(host: OmniKeyService) : Panel(host) {
 
-    private var category = "Smileys"
+    private var category = "Recent"
     private var searchQuery: String? = null
     private val sp get() = host.getSharedPreferences("emoji", Context.MODE_PRIVATE)
 
@@ -23,72 +23,104 @@ class EmojiPanel(host: OmniKeyService) : Panel(host) {
         sp.edit().putString("recent", list.joinToString("\u0001")).apply()
     }
 
+    /** A row in the emoji list: a section heading or one emoji. */
+    private sealed class Item {
+        data class Header(val title: String, val category: String) : Item()
+        data class Emoji(val e: String) : Item()
+    }
+
     override fun build(): View {
         EmojiData.ensureLoaded(host)
         val root = Ui.column(ctx)
-        val title = Ui.label(ctx, t, "", 13f, t.hint).apply { setPadding(dp(12f), dp(6f), 0, dp(2f)) }
-        val grid = RecyclerView(ctx).apply {
-            layoutManager = GridLayoutManager(ctx, 8)
-            setHasFixedSize(true)
+
+        // Build one long list like Gboard: Recently used, then every category with a heading
+        val items = mutableListOf<Item>()
+        val headerPos = LinkedHashMap<String, Int>()
+        val q = searchQuery
+        if (q != null) {
+            val words = q.lowercase().split(' ').filter { it.isNotBlank() }
+            val found = EmojiData.keywords.filter { (_, kw) -> words.all { kw.contains(it) } }.keys
+            items += Item.Header(if (found.isEmpty()) "No emoji for “$q”" else "Results for “$q”", "Recent")
+            found.forEach { items += Item.Emoji(it) }
+        } else {
+            val r = recents()
+            headerPos["Recent"] = items.size
+            items += Item.Header(if (r.isEmpty()) "Recently used — emoji you use show up here" else "Recently used", "Recent")
+            r.forEach { items += Item.Emoji(it) }
+            EmojiData.categories.forEach { (_, name) ->
+                headerPos[name] = items.size
+                items += Item.Header(name, name)
+                EmojiData.emoji[name].orEmpty().forEach { items += Item.Emoji(it) }
+            }
         }
+
+        val glm = GridLayoutManager(ctx, 8).apply {
+            spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+                override fun getSpanSize(position: Int) = if (items[position] is Item.Header) 8 else 1
+            }
+        }
+        val list = RecyclerView(ctx).apply {
+            layoutManager = glm
+            adapter = EmojiAdapter(items)
+            setPadding(dp(4f), 0, dp(4f), 0)
+            clipToPadding = false
+        }
+
+        // Top row like Gboard: wide search bar, then category tabs (🕘 recent first)
         val tabs = Ui.row(ctx)
-
-        fun show(list: List<String>, heading: String) {
-            title.text = heading
-            grid.adapter = EmojiAdapter(list)
+        val tabViews = LinkedHashMap<String, TextView>()
+        fun highlight(cat: String) {
+            tabViews.forEach { (name, v) -> v.background = Ui.rounded(if (name == cat) t.accent else 0, dp(18f).toFloat()) }
         }
-
-        fun refresh() {
-            val q = searchQuery
-            when {
-                q != null -> {
-                    val words = q.lowercase().split(' ').filter { it.isNotBlank() }
-                    val found = EmojiData.keywords.filter { (_, kw) -> words.all { kw.contains(it) } }.keys.toList()
-                    show(found, if (found.isEmpty()) "No emoji for “$q”" else "Results for “$q”")
+        (listOf("🕘" to "Recent") + EmojiData.categories).forEach { (icon, name) ->
+            val v = TextView(ctx).apply {
+                text = icon
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                gravity = Gravity.CENTER
+                setOnClickListener {
+                    host.feedback()
+                    if (searchQuery != null) { searchQuery = null; category = name; host.showPanel("emoji"); return@setOnClickListener }
+                    headerPos[name]?.let { glm.scrollToPositionWithOffset(it, 0) }
+                    category = name
+                    highlight(name)
                 }
-                category == "Recent" -> {
-                    val r = recents()
-                    show(r, if (r.isEmpty()) "Emoji you use will show up here" else "Recently used")
-                }
-                else -> show(EmojiData.emoji[category].orEmpty(), category)
             }
-            tabs.removeAllViews()
-            val all = listOf("🕘" to "Recent") + EmojiData.categories
-            all.forEach { (icon, name) ->
-                val selected = searchQuery == null && name == category
-                tabs.addView(TextView(ctx).apply {
-                    text = icon
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
-                    gravity = Gravity.CENTER
-                    background = Ui.rounded(if (selected) t.accent else 0, dp(20f).toFloat())
-                    setOnClickListener { host.feedback(); searchQuery = null; category = name; refresh() }
-                }, LinearLayout.LayoutParams(dp(42f), dp(40f)).apply { marginEnd = dp(2f) })
-            }
+            tabViews[name] = v
+            tabs.addView(v, LinearLayout.LayoutParams(dp(38f), dp(38f)).apply { marginEnd = dp(2f) })
         }
-
-        // Top row like Gboard: search pill, then category tabs
         val search = Ui.row(ctx).apply {
-            setPadding(dp(12f), 0, dp(16f), 0)
-            background = Ui.ripple(Ui.rounded(t.key, dp(20f).toFloat()), t)
+            setPadding(dp(14f), 0, dp(16f), 0)
+            background = Ui.ripple(Ui.rounded(t.key, dp(22f).toFloat()), t)
             addView(com.omnikey.keyboard.ui.IconView(ctx, com.omnikey.keyboard.ui.Icons.SEARCH, t.text, 0, 20f),
                 LinearLayout.LayoutParams(dp(24f), dp(24f)))
-            addView(Ui.label(ctx, t, searchQuery ?: "Search", 15f, t.hint).apply { setPadding(dp(8f), 0, 0, 0); maxLines = 1 })
+            addView(Ui.label(ctx, t, searchQuery ?: "Search emoji", 15f, if (searchQuery != null) t.text else t.hint).apply {
+                setPadding(dp(12f), 0, 0, 0); maxLines = 1
+            })
             setOnClickListener {
-                host.startInternalInput("Search emoji (e.g. heart, party)") { q ->
-                    searchQuery = q.ifBlank { null }
+                host.startInternalInput("Search emoji (e.g. heart, party)") { query ->
+                    searchQuery = query.ifBlank { null }
                     host.showPanel("emoji")
                 }
             }
         }
-        val top = Ui.row(ctx).apply { setPadding(dp(6f), dp(6f), dp(6f), dp(2f)) }
-        top.addView(search, LinearLayout.LayoutParams(dp(130f), dp(40f)).apply { marginEnd = dp(6f) })
-        top.addView(Ui.hScroll(ctx, tabs), LinearLayout.LayoutParams(0, dp(40f), 1f))
+        val top = Ui.row(ctx).apply { setPadding(dp(8f), dp(8f), dp(6f), dp(4f)) }
+        top.addView(search, LinearLayout.LayoutParams(0, dp(44f), 1f).apply { marginEnd = dp(6f) })
+        top.addView(Ui.hScroll(ctx, tabs), LinearLayout.LayoutParams(dp(164f), dp(44f)))
         root.addView(top)
-        root.addView(title)
-        root.addView(grid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(mediaBar("emoji"))
-        if (recents().isNotEmpty() && searchQuery == null && category == "Smileys") category = "Recent"
-        refresh()
+
+        // Highlight the tab for the section you scroll through
+        list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                val first = glm.findFirstVisibleItemPosition()
+                val cat = headerPos.entries.lastOrNull { it.value <= first }?.key ?: "Recent"
+                if (cat != category) { category = cat; highlight(cat) }
+            }
+        })
+        val startCat = if (category == "Recent" && recents().isEmpty()) "Smileys" else category
+        if (searchQuery == null) headerPos[startCat]?.let { if (it > 0) glm.scrollToPositionWithOffset(it, 0) }
+        highlight(if (searchQuery == null) startCat else "")
         return root
     }
 
@@ -148,33 +180,42 @@ class EmojiPanel(host: OmniKeyService) : Panel(host) {
 
     override fun onHidden() { /* keep category; clear search next time */ }
 
-    private inner class EmojiAdapter(val items: List<String>) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+    private inner class EmojiAdapter(val items: List<Item>) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         override fun getItemCount() = items.size
+        override fun getItemViewType(position: Int) = if (items[position] is Item.Header) 0 else 1
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
             val tv = TextView(parent.context).apply {
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 29f)
-                gravity = Gravity.CENTER
-                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48f))
-                background = Ui.ripple(Ui.rounded(0, dp(8f).toFloat()), t)
+                if (viewType == 0) {
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    setTextColor(t.hint)
+                    setPadding(dp(10f), dp(14f), dp(10f), dp(6f))
+                    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                } else {
+                    // Big emoji like Gboard
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 31f)
+                    gravity = Gravity.CENTER
+                    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52f))
+                    background = Ui.ripple(Ui.rounded(0, dp(10f).toFloat()), t)
+                }
             }
             return object : RecyclerView.ViewHolder(tv) {}
         }
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
-            val base = items[position]
-            val toned = SkinTones.supports(base)
-            val shown = if (toned) SkinTones.withSaved(host, base) else base
-            (holder.itemView as TextView).apply {
-                text = shown
-                // Small corner mark on emoji that have skin tones, like Gboard
-                foreground = if (toned) TonesMark(t.hint, dp(5f).toFloat()) else null
-                setOnClickListener {
-                    host.feedback()
-                    host.commitFromPanel(shown)
-                    addRecent(base)
-                    searchQuery = null
-                }
-                setOnLongClickListener { v ->
-                    if (toned) { showTones(v, base); true } else false
+            val tv = holder.itemView as TextView
+            when (val item = items[position]) {
+                is Item.Header -> tv.text = item.title
+                is Item.Emoji -> {
+                    val base = item.e
+                    val toned = SkinTones.supports(base)
+                    val shown = if (toned) SkinTones.withSaved(host, base) else base
+                    tv.text = shown
+                    tv.foreground = if (toned) TonesMark(t.hint, dp(5f).toFloat()) else null
+                    tv.setOnClickListener {
+                        host.feedback()
+                        host.commitFromPanel(shown)
+                        addRecent(base)
+                    }
+                    tv.setOnLongClickListener { v -> if (toned) { showTones(v, base); true } else false }
                 }
             }
         }

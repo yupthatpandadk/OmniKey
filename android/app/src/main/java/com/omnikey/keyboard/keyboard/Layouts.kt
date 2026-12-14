@@ -48,12 +48,13 @@ object Layouts {
             Key(s, popup = pops, hint = hint)
         }
 
-    private fun bottomRow(showLanguage: Boolean): List<Key> = buildList {
+    private fun bottomRow(showLanguage: Boolean, rowUnits: Float): List<Key> = buildList {
         add(Key("?123", KeyType.SYMBOLS, 1.5f))
         add(Key(",", popup = listOf(";", ":", "'", "\""), width = 1f))
         if (showLanguage) add(Key("🌐", KeyType.LANGUAGE, 1f))
         add(Key("😊", KeyType.EMOJI, 1f))
-        add(Key("space", KeyType.SPACE, if (showLanguage) 3.5f else 4.5f))
+        // Space takes what is left, so the row lines up with the letters like Gboard
+        add(Key("space", KeyType.SPACE, rowUnits - 6f - (if (showLanguage) 1f else 0f)))
         add(Key(".", popup = listOf("!", "?", "…", "-", "/", "@", "#", "&"), width = 1f))
         add(Key("⏎", KeyType.ENTER, 1.5f))
     }
@@ -79,7 +80,7 @@ object Layouts {
                 rows += listOf(Key("⇧", KeyType.SHIFT, 1.5f)) + letterRow("zxcvbnm") + Key("⌫", KeyType.DELETE, 1.5f)
             }
         }
-        rows += bottomRow(showLanguage)
+        rows += bottomRow(showLanguage, if (language == "da") 11f else 10f)
         return KeyboardLayout("letters_$language", rows)
     }
 
@@ -134,15 +135,15 @@ object Layouts {
     fun numberPad(phone: Boolean): KeyboardLayout = KeyboardLayout(
         "numpad",
         listOf(
-            listOf(Key("+", width = 1.3f, popup = listOf("±")), Key("1", width = 2f), Key("2", width = 2f), Key("3", width = 2f),
-                Key(if (phone) "#" else "%", width = 1.3f)),
-            listOf(Key("-", width = 1.3f, popup = listOf("−")), Key("4", width = 2f), Key("5", width = 2f), Key("6", width = 2f),
-                Key("space", KeyType.SPACE, 1.3f)),
-            listOf(Key("*", width = 1.3f, popup = listOf("/", "×", "÷")), Key("7", width = 2f), Key("8", width = 2f), Key("9", width = 2f),
-                Key("⌫", KeyType.DELETE, 1.3f)),
+            listOf(Key("+", width = 1.5f), Key("1", width = 2.4f), Key("2", width = 2.4f), Key("3", width = 2.4f),
+                Key(if (phone) "#" else "%", width = 1.5f)),
+            listOf(Key("-", width = 1.5f), Key("4", width = 2.4f), Key("5", width = 2.4f), Key("6", width = 2.4f),
+                Key("space", KeyType.SPACE, 1.5f)),
+            listOf(Key("*", width = 1.5f), Key("7", width = 2.4f), Key("8", width = 2.4f), Key("9", width = 2.4f),
+                Key("⌫", KeyType.DELETE, 1.5f)),
             listOf(
-                Key("ABC", KeyType.LETTERS, 1.3f), Key(if (phone) "(" else ",", width = 0.9f), Key("!?#", KeyType.SYMBOLS, 1.0f),
-                Key("0", width = 2f, popup = listOf("+")), Key(if (phone) ")" else "=", width = 1.0f), Key(".", width = 0.9f),
+                Key("ABC", KeyType.LETTERS, 1.5f), Key(if (phone) "(" else ",", width = 0.95f), Key("!?#", KeyType.SYMBOLS, 1.3f),
+                Key("0", width = 2.4f, popup = listOf("+")), Key(if (phone) ")" else "=", width = 1.3f), Key(".", width = 0.95f),
                 Key("⏎", KeyType.ENTER, 1.5f)
             ),
         )

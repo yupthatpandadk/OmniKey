@@ -175,7 +175,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
     override fun onCreateInputView(): View {
         root = Ui.column(this)
         strip = Ui.row(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44f))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(47f))
             setPadding(dp(4f), 0, dp(4f), 0)
         }
         keyboard = KeyboardView(this, this)
@@ -187,7 +187,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         // Let key pop-ups draw above the top row, over the strip (like Gboard)
         root.clipChildren = false
         content.clipChildren = false
-        keyboard.overflowTopPx = dp(44f).toFloat()
+        keyboard.overflowTopPx = dp(47f).toFloat()
         root.addView(strip)
         root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         // Keep the keys above the phone's navigation bar (Android 15 draws keyboards edge-to-edge).
@@ -518,7 +518,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
                 strip.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
                 strip.addView(com.omnikey.keyboard.ui.IconView(this, I.MIC, t.text, t.specialKey, 24f).apply {
                     setOnClickListener { feedback(); onToolTapped("voice") }
-                }, LinearLayout.LayoutParams(dp(52f), dp(44f)).apply { marginEnd = dp(2f) })
+                }, LinearLayout.LayoutParams(dp(54f), dp(40f)).apply { marginEnd = dp(2f) })
             }
             openPanel == null && (suggestions.isNotEmpty() || aiBusy) -> {
                 strip.addView(com.omnikey.keyboard.ui.IconView(this, com.omnikey.keyboard.ui.Icons.GRID, t.text, 0, 20f).apply {
@@ -573,7 +573,8 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
             else -> {
                 // Gboard-style toolbar: line icons, ✨ in a circle on the right
                 val I = com.omnikey.keyboard.ui.Icons
-                val tools = listOf("more" to I.GRID, "clipboard" to I.CLIPBOARD, "gif" to "", "translate" to I.TRANSLATE, "ai" to I.SPARKLE)
+                // Exactly Gboard's toolbar: ⊞ · clipboard · translate · settings, mic on the right
+                val tools = listOf("more" to I.GRID, "clipboard" to I.CLIPBOARD, "translate" to I.TRANSLATE, "settings" to I.SETTINGS)
                 tools.forEach { (id, icon) ->
                     val selected = openPanel == id
                     val v: View = if (id == "gif") TextView(this).apply {
@@ -585,7 +586,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
                         background = if (selected) Ui.rounded(t.accent, dp(6f).toFloat())
                         else Ui.rounded(0, dp(5f).toFloat(), t.text, dp(1.6f))
                     } else com.omnikey.keyboard.ui.IconView(this, icon, if (selected) t.onAccent else t.text,
-                        if (selected) t.accent else 0, 22f)
+                        if (selected) t.accent else 0, 21f)
                     val cell = FrameLayout(this).apply {
                         background = Ui.ripple(Ui.rounded(0, dp(20f).toFloat()), t)
                         setOnClickListener { feedback(); onToolTapped(id) }
@@ -597,10 +598,10 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
                 // Gboard: microphone in a circle on the right
                 val micOn = openPanel == "voice"
                 val mic = com.omnikey.keyboard.ui.IconView(this, I.MIC, if (micOn) t.onAccent else t.text,
-                    if (micOn) t.accent else t.specialKey, 24f).apply {
+                    if (micOn) t.accent else t.specialKey, 22f).apply {
                     setOnClickListener { feedback(); onToolTapped("voice") }
                 }
-                strip.addView(mic, LinearLayout.LayoutParams(dp(52f), dp(44f)).apply { marginStart = dp(4f); marginEnd = dp(2f) })
+                strip.addView(mic, LinearLayout.LayoutParams(dp(54f), dp(40f)).apply { marginStart = dp(4f); marginEnd = dp(2f) })
             }
         }
     }
@@ -719,7 +720,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         // Emoji, GIFs and emoticons get a tall panel over the toolbar, like Gboard
         val media = id in MEDIA_PANELS
         val h = when {
-            media -> panelHeight() + dp(44f) + dp(130f)
+            media -> panelHeight() + dp(47f) + dp(130f)
             id == "clipboard" -> panelHeight() + dp(80f)
             else -> panelHeight()
         }
