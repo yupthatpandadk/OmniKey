@@ -38,6 +38,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         fun onGesture(path: String, points: List<PointF>, centers: Map<Char, PointF>, keyWidth: Float) = onSwipe(path)
         /** Slide left from ⌫ deletes words; [words] is how many so far. */
         fun onDeleteWords(words: Int) {}
+        /** One-handed side buttons: "left", "right" or "off". */
+        fun onOneHanded(mode: String) {}
         fun onCursor(steps: Int)
         fun onSpaceLongPress()
         fun onPress()
@@ -107,10 +109,18 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private var deletedWords = 0
 
     private val longPressRunnable = Runnable { onLongPress() }
+    private var repeatCount = 0
+    /** Hold ⌫: letters first, then whole words after a second (like Gboard). */
     private val repeatRunnable = object : Runnable {
         override fun run() {
-            listener.onKey(Key("⌫", KeyType.DELETE))
-            uiHandler.postDelayed(this, 45)
+            repeatCount++
+            if (repeatCount > 22) {
+                listener.onDeleteWords(1)
+                uiHandler.postDelayed(this, 160)
+            } else {
+                listener.onKey(Key("⌫", KeyType.DELETE))
+                uiHandler.postDelayed(this, 45)
+            }
         }
     }
 
@@ -240,6 +250,15 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             }
         }
 
+        // One-handed: Gboard-style buttons in the empty side
+        sideArea()?.let { side ->
+            iconPaint.color = t.text
+            val I = com.omnikey.keyboard.ui.Icons
+            val sz = 26f * density
+            I.draw(canvas, if (oneHanded == "left") I.RIGHT else I.LEFT, side.centerX(), side.top + side.height() * 0.3f, sz, iconPaint)
+            I.draw(canvas, I.EXPAND, side.centerX(), side.top + side.height() * 0.7f, sz * 0.85f, iconPaint)
+        }
+
         // Key preview bubble for character keys
         val p = pressed
         if (showPreview && p != null && mode == Mode.TAP && p.key.type == KeyType.CHAR && p.key.label.isNotEmpty()) {
@@ -366,7 +385,21 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         return true
     }
 
+    /** The empty side in one-handed mode: [switch side] on top, [full size] below (like Gboard). */
+    private fun sideArea(): RectF? {
+        if (oneHanded == "off" || width == 0) return null
+        val w = width * 0.18f
+        return if (oneHanded == "left") RectF(width - w, 0f, width.toFloat(), height.toFloat()) else RectF(0f, 0f, w, height.toFloat())
+    }
+
     private fun startPress(x: Float, y: Float) {
+        sideArea()?.let { side ->
+            if (side.contains(x, y)) {
+                listener.onPress()
+                listener.onOneHanded(if (y < side.centerY()) (if (oneHanded == "left") "right" else "left") else "off")
+                return
+            }
+        }
         val b = findBox(x, y) ?: return
         pressed = b
         downX = x; downY = y; lastCursorX = x
@@ -445,6 +478,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         when {
             b.key.type == KeyType.DELETE -> {
                 mode = Mode.REPEAT_DELETE
+                repeatCount = 0
                 uiHandler.post(repeatRunnable)
             }
             b.key.type == KeyType.SPACE -> {

@@ -24,8 +24,8 @@ class MorePanel(host: OmniKeyService) : Panel(host) {
             item(Icons.CHAT, "AI chat") { host.showPanel("chat") },
             item(Icons.TRANSLATE, "Translate") { host.showPanel("translate") },
             item(Icons.TOOLS, "Text editing") { host.showPanel("tools") },
+            item(Icons.MIC, "Voice typing") { host.showPanel("voice") },
             item(Icons.ONE_HAND, "One-handed") { cycleOneHanded() },
-            item(Icons.PALETTE, "Themes") { host.openSettings() },
             item(Icons.SETTINGS, "Settings") { host.openSettings() },
         )
         val grid = GridLayout(ctx).apply { columnCount = 4; setPadding(dp(6f), dp(6f), dp(6f), 0) }

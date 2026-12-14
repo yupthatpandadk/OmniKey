@@ -13,6 +13,18 @@ import com.google.android.material.appbar.MaterialToolbar
 /** Home screen + one page per settings section. */
 class MainActivity : AppCompatActivity() {
 
+    companion object {
+        /** Started from the keyboard's voice panel to ask for the microphone. */
+        const val EXTRA_ASK_MIC = "ask_mic"
+    }
+
+    private val micPermission = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
+        android.widget.Toast.makeText(this,
+            if (ok) "Microphone on 🎤 Go back and tap the mic in OmniKey" else "Voice typing needs the microphone",
+            android.widget.Toast.LENGTH_LONG).show()
+        if (ok && intent?.getBooleanExtra(EXTRA_ASK_MIC, false) == true) finish()
+    }
+
     private lateinit var toolbar: MaterialToolbar
     private var containerId = 0
 
@@ -37,6 +49,7 @@ class MainActivity : AppCompatActivity() {
         if (savedInstanceState == null) {
             supportFragmentManager.beginTransaction().replace(containerId, HomeFragment()).commit()
         }
+        if (intent?.getBooleanExtra(EXTRA_ASK_MIC, false) == true) micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
         updateTitle()
     }
 

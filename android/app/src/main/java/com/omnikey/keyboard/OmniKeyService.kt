@@ -89,6 +89,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
             "tools" to ToolsPanel(this), "ai" to AiPanel(this, translate = false), "translate" to AiPanel(this, translate = true),
             "chat" to ChatPanel(this), "more" to com.omnikey.keyboard.panels.MorePanel(this),
             "emoticons" to com.omnikey.keyboard.panels.EmoticonsPanel(this),
+            "voice" to com.omnikey.keyboard.panels.VoicePanel(this),
         )
     }
     private var openPanel: String? = null
@@ -416,12 +417,15 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
                 }
                 strip.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40f)))
                 strip.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-                strip.addView(com.omnikey.keyboard.ui.IconView(this, I.SPARKLE, t.text, t.specialKey, 22f).apply {
-                    setOnClickListener { feedback(); onToolTapped("ai") }
+                strip.addView(com.omnikey.keyboard.ui.IconView(this, I.MIC, t.text, t.specialKey, 24f).apply {
+                    setOnClickListener { feedback(); onToolTapped("voice") }
                 }, LinearLayout.LayoutParams(dp(52f), dp(44f)).apply { marginEnd = dp(2f) })
             }
             openPanel == null && (suggestions.isNotEmpty() || aiBusy) -> {
-                strip.addView(stripButton("⋯") { suggestions = emptyList(); aiJob?.cancel(); aiBusy = false; renderStrip() })
+                strip.addView(com.omnikey.keyboard.ui.IconView(this, com.omnikey.keyboard.ui.Icons.GRID, t.text, 0, 20f).apply {
+                    background = Ui.ripple(Ui.rounded(0, dp(20f).toFloat()), t)
+                    setOnClickListener { feedback(); suggestions = emptyList(); aiJob?.cancel(); aiBusy = false; renderStrip() }
+                }, LinearLayout.LayoutParams(dp(44f), dp(40f)))
                 val list = suggestions.filter { it.kind != StripItem.Kind.EMOJI }
                 // Like Gboard: the best guess sits in the middle
                 // (what you typed, when unknown, stays on the left like Gboard)
@@ -470,7 +474,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
             else -> {
                 // Gboard-style toolbar: line icons, ✨ in a circle on the right
                 val I = com.omnikey.keyboard.ui.Icons
-                val tools = listOf("more" to I.GRID, "clipboard" to I.CLIPBOARD, "gif" to "", "translate" to I.TRANSLATE, "settings" to I.SETTINGS)
+                val tools = listOf("more" to I.GRID, "clipboard" to I.CLIPBOARD, "gif" to "", "translate" to I.TRANSLATE, "ai" to I.SPARKLE)
                 tools.forEach { (id, icon) ->
                     val selected = openPanel == id
                     val v: View = if (id == "gif") TextView(this).apply {
@@ -491,12 +495,13 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
                     }
                     strip.addView(cell, LinearLayout.LayoutParams(0, dp(42f), 1f))
                 }
-                val aiSelected = openPanel == "ai"
-                val sparkle = com.omnikey.keyboard.ui.IconView(this, I.SPARKLE, if (aiSelected) t.onAccent else t.text,
-                    if (aiSelected) t.accent else t.specialKey, 22f).apply {
-                    setOnClickListener { feedback(); onToolTapped("ai") }
+                // Gboard: microphone in a circle on the right
+                val micOn = openPanel == "voice"
+                val mic = com.omnikey.keyboard.ui.IconView(this, I.MIC, if (micOn) t.onAccent else t.text,
+                    if (micOn) t.accent else t.specialKey, 24f).apply {
+                    setOnClickListener { feedback(); onToolTapped("voice") }
                 }
-                strip.addView(sparkle, LinearLayout.LayoutParams(dp(52f), dp(44f)).apply { marginStart = dp(4f); marginEnd = dp(2f) })
+                strip.addView(mic, LinearLayout.LayoutParams(dp(52f), dp(44f)).apply { marginStart = dp(4f); marginEnd = dp(2f) })
             }
         }
     }
@@ -607,7 +612,8 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
     fun showPanel(id: String) {
         commitComposing()
         val panel = panels[id] ?: return
-        openPanel?.let { panels[it]?.onHidden() }
+        // Only tell the old panel it was hidden when switching to a different one (not on a refresh)
+        openPanel?.takeIf { it != id }?.let { panels[it]?.onHidden() }
         openPanel = id
         panelHost.removeAllViews()
         panelHost.setBackgroundColor(if (kbTheme.backgroundImage != null) ColorUtils.setAlphaComponent(kbTheme.background, 235) else kbTheme.background)
@@ -868,6 +874,11 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
     override fun onGesture(path: String, points: List<android.graphics.PointF>, centers: Map<Char, android.graphics.PointF>, keyWidth: Float) {
         pendingGesture = Gesture(points, centers, keyWidth)
         onSwipe(path)
+    }
+
+    override fun onOneHanded(mode: String) {
+        prefs.oneHanded = mode
+        keyboard.oneHanded = mode
     }
 
     /** Slide left from ⌫: delete the word before the cursor (Gboard gesture). */
