@@ -16,7 +16,7 @@ object DataTools {
     private val sideStores = listOf("omnikey_lists", "clipboard", "emoji", "gifs")
     /** Learned data files in filesDir. */
     private fun learnedFiles(ctx: Context) = ctx.filesDir.listFiles()?.filter {
-        it.isFile && (it.name.startsWith("user_words_") || it.name.startsWith("next_words_"))
+        it.isFile && (it.name.startsWith("user_words_") || it.name.startsWith("next_words_") || it.name.startsWith("style_samples"))
     }.orEmpty()
 
     /** Tells the running keyboard to reload its learned data and lists. */
@@ -59,7 +59,7 @@ object DataTools {
         root.optJSONObject("files")?.let { files ->
             learnedFiles(ctx).forEach { it.delete() }
             files.keys().forEach { name ->
-                if (name.matches(Regex("(user_words|next_words)_[a-z]{2}\\.(txt|json)"))) File(ctx.filesDir, name).writeText(files.getString(name))
+                if (name.matches(Regex("(user_words|next_words)_[a-z]{2}\\.(txt|json)")) || name == "style_samples.txt") File(ctx.filesDir, name).writeText(files.getString(name))
             }
         }
         bumpData(ctx)

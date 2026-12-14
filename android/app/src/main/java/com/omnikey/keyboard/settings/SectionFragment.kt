@@ -80,6 +80,15 @@ class SectionFragment : PreferenceFragmentCompat() {
         click("clear_stickers") { File(requireContext().filesDir, "stickers").listFiles()?.forEach { it.delete() }; toast("Stickers removed") }
         click("ai_test") { testAi() }
         click("choose_model") { chooseModel() }
+        click("relearn_style") { learnStyleNow() }
+        click("forget_style") {
+            confirm("Forget my style?", "The saved sentences and the learned style are deleted.") {
+                com.omnikey.keyboard.text.StyleMemory(requireContext()).clear()
+                Prefs(requireContext()).sp.edit().remove(Prefs.K_LEARNED_STYLE).putInt(Prefs.K_STYLE_SINCE, 0).apply()
+                updateStyleSummary(); toast("Forgotten")
+            }
+        }
+        updateStyleSummary()
         updateModelSummary()
         click("clear_clipboard") { ClipboardStore(requireContext()).clearUnpinned(); DataTools.bumpData(requireContext()); toast("Cleared (pins kept)") }
         click("open_shortcuts") { (activity as? MainActivity)?.open(ListEditorFragment.of(ListEditorFragment.SHORTCUTS), "Text shortcuts") }
@@ -174,6 +183,31 @@ class SectionFragment : PreferenceFragmentCompat() {
                 }
             }
             toast("Added $count sticker(s). Find them under GIF → My stickers.")
+        }
+    }
+
+    // ---- learned style
+
+    private fun updateStyleSummary() {
+        val ctx = context ?: return
+        val p = findPreference<Preference>("learned_style") ?: return
+        val style = Prefs(ctx).learnedStyle
+        val n = com.omnikey.keyboard.text.StyleMemory(ctx).samples().size
+        p.summary = if (style.isEmpty()) "Nothing yet — $n sentence(s) saved. It learns after about 12." else "$style\n($n sentences saved)"
+    }
+
+    private fun learnStyleNow() {
+        val ctx = requireContext().applicationContext
+        val samples = com.omnikey.keyboard.text.StyleMemory(ctx).samples()
+        if (samples.size < 5) { toast("Type a few more messages first (${samples.size}/5 sentences saved)"); return }
+        toast("Learning your style…")
+        lifecycleScope.launch {
+            val msg = try {
+                val style = AiClient(Prefs(ctx)).learnStyle(samples)
+                Prefs(ctx).sp.edit().putString(Prefs.K_LEARNED_STYLE, style).putInt(Prefs.K_STYLE_SINCE, 0).apply()
+                "✅ Learned your style"
+            } catch (e: Exception) { "⚠️ ${e.message}" }
+            updateStyleSummary(); toast(msg)
         }
     }
 

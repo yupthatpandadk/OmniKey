@@ -34,7 +34,8 @@ class Dictionary(private val context: Context, val language: String) {
                 if (parts.size == 2) {
                     val c = parts[1].toIntOrNull() ?: 1
                     userCounts[parts[0]] = c
-                    if (c >= LEARN_THRESHOLD) freq[parts[0]] = maxOf(freq[parts[0]] ?: 0, 140 + min(c, 100))
+                    if (freq.containsKey(parts[0])) freq[parts[0]] = maxOf(freq[parts[0]] ?: 0, personal(c))
+                    else if (c >= LEARN_THRESHOLD) freq[parts[0]] = 140 + min(c, 100)
                 }
             }
         }
@@ -55,10 +56,12 @@ class Dictionary(private val context: Context, val language: String) {
         if (w.length < 2 || w.length > 30 || w.any { it.isDigit() }) return
         val c = (userCounts[w] ?: 0) + 1
         userCounts[w] = c
-        if (c >= LEARN_THRESHOLD) {
-            val isNew = !freq.containsKey(w)
+        if (freq.containsKey(w)) {
+            // Words you use climb the ranking, so suggestions and swipes favour your words
+            freq[w] = maxOf(freq[w] ?: 0, personal(c))
+        } else if (c >= LEARN_THRESHOLD) {
             freq[w] = maxOf(freq[w] ?: 0, 140 + min(c, 100))
-            if (isNew) sorted = (sorted + w).also { it.sort() }
+            sorted = (sorted + w).also { it.sort() }
         }
     }
 
@@ -151,6 +154,12 @@ class Dictionary(private val context: Context, val language: String) {
         }
         return null
     }
+
+    /** How common a word is for you after using it [c] times (0–255). */
+    private fun personal(c: Int) = min(250, 110 + 12 * c)
+
+    /** Number of words you have taught OmniKey. */
+    val learnedCount get() = userCounts.size
 
     /** English "I" is always a capital: i → I, i'm → I'm. */
     private fun fixI(word: String): String =

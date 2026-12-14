@@ -9,6 +9,10 @@
     </PreferenceCategory>
     <PreferenceCategory app:title="Learning" app:iconSpaceReserved="false">
         <SwitchPreferenceCompat app:key="learn_words" app:title="Learn new words" app:summary="Words and phrases you use often. Long-press a suggestion to forget it." app:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat app:key="ai_learn" app:title="Let AI learn my style" app:summary="Saves sentences you finish (never passwords or incognito apps) and lets your own AI server learn how you write. Smart Compose and ✨ then write like you." app:defaultValue="true" app:iconSpaceReserved="false" />
+        <Preference app:key="learned_style" app:title="What the AI learned" app:iconSpaceReserved="false" />
+        <Preference app:key="relearn_style" app:title="Learn my style now" app:iconSpaceReserved="false" />
+        <Preference app:key="forget_style" app:title="Forget my style" app:summary="Deletes the saved sentences and the learned style" app:iconSpaceReserved="false" />
         <Preference app:key="clear_learned" app:title="Forget everything learned" app:summary="Learned words and next-word guesses" app:iconSpaceReserved="false" />
     </PreferenceCategory>
 </PreferenceScreen>

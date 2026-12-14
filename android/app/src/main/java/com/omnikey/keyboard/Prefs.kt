@@ -87,6 +87,9 @@ class Prefs(context: Context) {
     val aiPersona get() = (sp.getString(K_AI_PERSONA, "") ?: "").trim()
     val aiStripButton get() = sp.getBoolean(K_AI_STRIP, true)
     val smartCompose get() = sp.getBoolean(K_SMART_COMPOSE, true)
+    /** Let OmniKey learn your writing style for the AI features. */
+    val aiLearn get() = sp.getBoolean(K_AI_LEARN, true)
+    val learnedStyle get() = (sp.getString(K_LEARNED_STYLE, "") ?: "").trim()
     val translateTarget: String
         get() = sp.getString(K_TRANSLATE_TARGET, "English") ?: "English"
 
@@ -124,6 +127,9 @@ class Prefs(context: Context) {
         const val K_LANGUAGE_KEY = "language_key"
         const val K_FLOATING = "floating"
         const val K_SMART_COMPOSE = "smart_compose"
+        const val K_AI_LEARN = "ai_learn"
+        const val K_LEARNED_STYLE = "ai_learned_style"
+        const val K_STYLE_SINCE = "ai_style_since"
         const val K_AUTOCORRECT_LEVEL = "autocorrect_level"
         const val K_NEXT_WORD = "next_word"
         const val K_EMOJI_SUGGEST = "emoji_suggestions"

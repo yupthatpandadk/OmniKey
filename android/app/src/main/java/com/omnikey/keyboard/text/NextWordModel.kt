@@ -51,12 +51,20 @@ class NextWordModel(context: Context, private val language: String) {
         dirty = true
     }
 
+    /** Learns "a b → next" so predictions use the two words before the cursor. */
     @Synchronized
-    fun predict(prev: String?, max: Int = 3): List<String> {
+    fun learn3(a: String, b: String, next: String) = learn("${a.lowercase()} ${b.lowercase()}", next)
+
+    @Synchronized
+    fun predict(prev: String?, max: Int = 3, prev2: String? = null): List<String> {
         if (!loaded) return emptyList()
+        val out = LinkedHashSet<String>()
+        if (prev2 != null && prev != null) {
+            pairs["${prev2.lowercase()} ${prev.lowercase()}"]?.entries?.sortedByDescending { it.value }?.forEach { out += it.key }
+        }
         val key = prev?.lowercase() ?: START
-        val m = pairs[key] ?: return emptyList()
-        return m.entries.sortedByDescending { it.value }.take(max).map { it.key }
+        pairs[key]?.entries?.sortedByDescending { it.value }?.forEach { out += it.key }
+        return out.take(max)
     }
 
     @Synchronized

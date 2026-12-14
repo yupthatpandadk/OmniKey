@@ -39,10 +39,12 @@ class AiClient(private val prefs: Prefs) {
         else complete(instruction, text)
 
     /** Finishes the sentence you are typing (✨ in the suggestion strip). */
-    suspend fun continueText(text: String): String {
+    suspend fun continueText(text: String, examples: List<String> = emptyList()): String {
+        val ex = if (examples.isEmpty()) "" else
+            " Examples of how this user writes:\n" + examples.takeLast(6).joinToString("\n") { "- $it" } + "\n"
         val out = complete(
-            "Continue the user's text with the next few words, at most one sentence, in the same language and tone. " +
-                "Reply with only the new words that come after the text, never repeat the text.",
+            "Continue the user's text with the next few words, at most one sentence, in the same language and tone." + ex +
+                " Reply with only the new words that come after the text, never repeat the text.",
             text.takeLast(1200)
         )
         return out.removePrefix(text.takeLast(40)).trimEnd()
@@ -57,7 +59,25 @@ class AiClient(private val prefs: Prefs) {
         return send(messages)
     }
 
-    private fun personaPart() = prefs.aiPersona.takeIf { it.isNotEmpty() }?.let { " Always follow this style from the user: $it" } ?: ""
+    private fun personaPart(): String {
+        var p = prefs.aiPersona.takeIf { it.isNotEmpty() }?.let { " Always follow this style from the user: $it" } ?: ""
+        if (prefs.aiLearn && prefs.learnedStyle.isNotEmpty()) p += " How this user usually writes (learned from their own messages): ${prefs.learnedStyle}"
+        return p
+    }
+
+    /** Asks your AI to describe how you write, from sentences you typed. */
+    suspend fun learnStyle(samples: List<String>): String {
+        if (samples.size < 5) return ""
+        val text = samples.takeLast(60).joinToString("\n") { "- $it" }
+        val messages = JSONArray()
+            .put(JSONObject().put("role", "system").put("content",
+                "You study how one person writes text messages. Describe their writing style in at most 4 short sentences, " +
+                    "written as instructions for someone who must write exactly like them: which language(s), tone, typical length, " +
+                    "slang and abbreviations, emoji use, punctuation and capital letters. Do not quote private details. " +
+                    "Reply with only the description."))
+            .put(JSONObject().put("role", "user").put("content", text))
+        return send(messages)
+    }
 
     private suspend fun complete(instruction: String, text: String): String {
         val system = "You are a writing assistant inside a phone keyboard. $instruction " +

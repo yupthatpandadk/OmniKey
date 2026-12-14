@@ -59,7 +59,7 @@ import kotlinx.coroutines.withContext
 
 /** One thing shown in the suggestion strip. */
 data class StripItem(val text: String, val kind: Kind) {
-    enum class Kind { WORD, TYPED, PREDICTION, EMOJI, SHORTCUT, AI }
+    enum class Kind { WORD, TYPED, PREDICTION, EMOJI, SHORTCUT, AI, REPLACE }
 }
 
 class OmniKeyService : android.inputmethodservice.InputMethodService(), KeyboardView.Listener {
@@ -141,6 +141,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         super.onCreate()
         prefs = Prefs(this)
         clipStore = ClipboardStore(this)
+        styleMemory = com.omnikey.keyboard.text.StyleMemory(this)
         shortcuts = ShortcutStore(this)
         prompts = PromptStore(this)
         dataVersion = prefs.sp.getLong(Prefs.K_DATA_VERSION, 0)
@@ -319,6 +320,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
+        sentenceSnapshot?.let { saveSentence(currentSentence() ?: it) }
         if (composing.isNotEmpty()) currentInputConnection?.finishComposingText()
         composing.clear()
         dictionaries.values.forEach { it.save() }
@@ -327,6 +329,11 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
 
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        // Field emptied (message sent): keep the sentence you just wrote for style learning
+        if (newSelStart == 0 && newSelEnd == 0 && sentenceSnapshot != null &&
+            currentInputConnection?.getTextBeforeCursor(1, 0).isNullOrEmpty() &&
+            currentInputConnection?.getTextAfterCursor(1, 0).isNullOrEmpty()
+        ) saveSentence(sentenceSnapshot)
         // Updates that were already on their way when we picked a word back up are stale.
         if (android.os.SystemClock.uptimeMillis() - recomposeTime < 250) return
         // The user tapped somewhere else in the text: drop our composing word.
@@ -338,6 +345,45 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
             updateSuggestions()
         }
         if (composing.isEmpty()) updateShiftFromContext()
+        // Cursor placed in/at a word (you tapped there): show suggestions for that word, like Gboard
+        if (composing.isEmpty() && newSelStart == newSelEnd && (newSelStart != oldSelStart || newSelEnd != oldSelEnd) &&
+            candidatesStart == -1 && !swipePendingSpace && internal == null && openPanel == null
+        ) suggestForWordAtCursor()
+    }
+
+    /** The word the cursor sits in: text before and after the cursor. */
+    private var cursorWord: Triple<String, Int, Int>? = null
+
+    private fun suggestForWordAtCursor() {
+        cursorWord = null
+        if (!wantsSuggestions()) return
+        val ic = currentInputConnection ?: return
+        val before = ic.getTextBeforeCursor(48, 0)?.toString().orEmpty()
+        val after = ic.getTextAfterCursor(48, 0)?.toString().orEmpty()
+        val left = Regex("[\\p{L}\\p{N}'-]+$").find(before)?.value.orEmpty()
+        val right = Regex("^[\\p{L}\\p{N}'-]+").find(after)?.value.orEmpty()
+        if (left.isEmpty() && right.isEmpty()) return
+        if (right.isEmpty()) {
+            // At the end of a word: make it editable again (keep typing or pick a suggestion)
+            recomposeBeforeCursor(null)
+            if (composing.isNotEmpty()) updateSuggestions()
+            return
+        }
+        // At the start or in the middle: offer replacements for the whole word
+        val word = left + right
+        cursorWord = Triple(word, left.length, right.length)
+        val d = dictionary ?: return
+        suggestJob?.cancel()
+        suggestJob = scope.launch {
+            delay(40)
+            val words = withContext(Dispatchers.Default) {
+                val fix = if (prefs.autoCorrect && !isLiteralField()) d.autoCorrect(word, prefs.autoCorrectLevel) else null
+                (listOfNotNull(fix) + d.suggest(word, 4).map { it.word }).filter { !it.equals(word, ignoreCase = false) }.distinct()
+            }
+            if (cursorWord?.first != word) return@launch
+            suggestions = listOf(StripItem(word, StripItem.Kind.TYPED)) + words.take(2).map { StripItem(it, StripItem.Kind.REPLACE) }
+            renderStrip()
+        }
     }
 
     // ------------------------------------------------------------------ settings & look
@@ -652,7 +698,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         renderStrip()
         aiJob = scope.launch {
             try {
-                val r = AiClient(prefs).continueText(before)
+                val r = AiClient(prefs).continueText(before, if (prefs.aiLearn) styleMemory.recent(6) else emptyList())
                 suggestions = if (r.isNotBlank()) listOf(StripItem(r, StripItem.Kind.AI)) else emptyList()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -787,6 +833,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
 
     override fun onKey(key: Key) {
         typingSeq++
+        cursorWord = null
         val inp = internal
         if (inp != null) { onInternalKey(inp, key); return }
         when (key.type) {
@@ -861,6 +908,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         }
         if (shiftState == ShiftState.ON) { shiftState = ShiftState.OFF; keyboard.shift = shiftState }
         if (!isWordChar) updateShiftFromContext()
+        if (ch == "." || ch == "!" || ch == "?") saveSentence(currentSentence())
         updateSuggestions()
     }
 
@@ -950,6 +998,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
     private fun onEnter() {
         val ic = currentInputConnection ?: return
         autoSpaceAdded = false
+        saveSentence(currentSentence())
         commitComposing(autocorrect = true)
         val info = currentInputEditorInfo
         val action = (info?.imeOptions ?: 0) and EditorInfo.IME_MASK_ACTION
@@ -1185,6 +1234,44 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
             words.size >= 2 -> model.learn(words[words.size - 2], words.last())
             words.size == 1 -> model.learn(NextWordModel.START, words[0])
         }
+        if (words.size >= 3) model.learn3(words[words.size - 3], words[words.size - 2], words.last())
+        // Remember the sentence so far; it is saved when you finish or send it
+        if (words.size >= 3 && prefs.aiLearn && !isLiteralField()) sentenceSnapshot = sentence.trim()
+    }
+
+    // ------------------------------------------------------------------ learning your style
+
+    lateinit var styleMemory: com.omnikey.keyboard.text.StyleMemory; private set
+    /** The sentence being typed, kept so it can be saved when the app clears the field after sending. */
+    private var sentenceSnapshot: String? = null
+    private var styleJob: Job? = null
+
+    /** Saves a finished sentence and, every so often, asks your AI to describe how you write. */
+    private fun saveSentence(sentence: String?) {
+        sentenceSnapshot = null
+        if (sentence == null || !prefs.aiLearn || isIncognito() || isLiteralField()) return
+        if (!styleMemory.add(sentence)) return
+        val since = prefs.sp.getInt(Prefs.K_STYLE_SINCE, 0) + 1
+        prefs.sp.edit().putInt(Prefs.K_STYLE_SINCE, since).apply()
+        val needFirst = prefs.learnedStyle.isEmpty() && styleMemory.samples().size >= 12
+        if ((since >= 25 || needFirst) && prefs.aiUrl.isNotEmpty() && styleJob?.isActive != true) {
+            styleJob = scope.launch {
+                runCatching { AiClient(prefs).learnStyle(styleMemory.samples()) }.onSuccess { style ->
+                    if (style.isNotBlank()) {
+                        prefs.sp.edit().putString(Prefs.K_LEARNED_STYLE, style).putInt(Prefs.K_STYLE_SINCE, 0).apply()
+                    }
+                }
+            }
+        }
+    }
+
+    /** The sentence right before the cursor (from the last . ! ? or new line). */
+    private fun currentSentence(): String? {
+        val before = currentInputConnection?.getTextBeforeCursor(400, 0)?.toString().orEmpty() + composing
+        val end = before.trimEnd()
+        val body = end.trimEnd('.', '!', '?')
+        val start = body.indexOfLast { it == '.' || it == '!' || it == '?' || it == '\n' } + 1
+        return end.substring(start).trim().ifEmpty { null }
     }
 
     fun isIncognito(): Boolean {
@@ -1213,6 +1300,21 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
                 suggestions = emptyList(); renderStrip()
             }
             StripItem.Kind.SHORTCUT -> pickSuggestion(item.text, learn = false)
+            StripItem.Kind.TYPED -> if (cursorWord != null) {
+                // Keep the word as it is
+                cursorWord = null; suggestions = emptyList(); renderStrip()
+            } else pickSuggestion(item.text, learn = true)
+            StripItem.Kind.REPLACE -> {
+                // Replace the whole word around the cursor
+                val cw = cursorWord ?: return
+                ic.beginBatchEdit()
+                ic.deleteSurroundingText(cw.second, cw.third)
+                ic.commitText(item.text, 1)
+                ic.endBatchEdit()
+                if (prefs.learnWords && !isIncognito()) dictionary?.learn(item.text)
+                cursorWord = null
+                suggestions = emptyList(); renderStrip()
+            }
             else -> pickSuggestion(item.text, learn = true)
         }
     }
@@ -1300,7 +1402,9 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         }
         if (prev == null) { suggestions = emptyList(); renderStrip(); return }
         val cap = shiftState != ShiftState.OFF
-        suggestions = model.predict(prev, 3).map {
+        val prev2 = if (prev == NextWordModel.START) null else
+            Regex("([\\p{L}']+)[^\\p{L}']+[\\p{L}']+\\s*$").find(before)?.groupValues?.get(1)
+        suggestions = model.predict(prev, 3, prev2).map {
             StripItem(if (cap) it.replaceFirstChar { c -> c.uppercase() } else it, StripItem.Kind.PREDICTION)
         }
         renderStrip()
@@ -1328,7 +1432,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
             if (seq != typingSeq) return@launch
             val ic = currentInputConnection ?: return@launch
             val text = ic.getTextBeforeCursor(1200, 0)?.toString().orEmpty()
-            val r = try { AiClient(prefs).continueText(text) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { "" }
+            val r = try { AiClient(prefs).continueText(text, if (prefs.aiLearn) styleMemory.recent(6) else emptyList()) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { "" }
             val words = r.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.take(8).joinToString(" ")
             if (words.isNotEmpty() && seq == typingSeq && composing.isEmpty() && openPanel == null) {
                 suggestions = listOf(StripItem(words, StripItem.Kind.AI)) + suggestions.filter { it.kind == StripItem.Kind.PREDICTION }.take(1)
