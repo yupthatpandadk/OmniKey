@@ -110,7 +110,7 @@ class Dictionary(private val context: Context, val language: String) {
         corrections.firstOrNull()?.let { out[it.word] = it }
         completions.take(max).forEach { out.putIfAbsent(it.word, it) }
         corrections.drop(1).forEach { out.putIfAbsent(it.word, it) }
-        return out.values.take(max).map { it.copy(word = matchCase(typed, it.word)) }
+        return out.values.take(max).map { it.copy(word = fixI(matchCase(typed, it.word))) }
     }
 
     /** Best automatic fix for a word the user just finished, or null to leave it alone. */
@@ -118,6 +118,7 @@ class Dictionary(private val context: Context, val language: String) {
         if (!loaded || typed.length < 2) return null
         if (typed.any { !it.isLetter() && it != '\'' }) return null
         val w = typed.lowercase()
+        if (language == "en" && (w == "i" || w.startsWith("i'")) && typed[0] == 'i') return fixI(w) // "i" → "I", "im" handled below
         if ((userCounts[w] ?: 0) >= 1) return null // the user has typed it before; trust them
         val known = freq[w] ?: 0
         if (known >= COMMON) return null           // a normal word: leave it alone
@@ -134,22 +135,26 @@ class Dictionary(private val context: Context, val language: String) {
             if (known > 0) {
                 // A rare spelling that is really a typo of a common word ("teh", "thier", "cant")
                 val maxCost = if (level == "aggressive") 1.0 else 0.6
-                if (cost <= maxCost && fBest >= known + 80) return matchCase(typed, best.word)
+                if (cost <= maxCost && fBest >= known + 80) return fixI(matchCase(typed, best.word))
             } else {
                 val allowed = if (w.length >= 6) long else short
-                if (best.score >= rare && cost <= allowed) return matchCase(typed, best.word)
+                if (best.score >= rare && cost <= allowed) return fixI(matchCase(typed, best.word))
             }
         }
         // Unknown and clearly the start of one common word ("becau" → "because")
-        if (known == 0 && w.length >= 4 && level != "mild") {
+        if (known < 70 && w.length >= 4 && level != "mild") {
             val comps = completionsOf(w, 2)
             val top = comps.firstOrNull()
             if (top != null && (freq[top] ?: 0) >= 170 && top.length - w.length <= 4 &&
                 (comps.getOrNull(1)?.let { (freq[top] ?: 0) - (freq[it] ?: 0) >= 40 } != false)
-            ) return matchCase(typed, top)
+            ) return fixI(matchCase(typed, top))
         }
         return null
     }
+
+    /** English "I" is always a capital: i → I, i'm → I'm. */
+    private fun fixI(word: String): String =
+        if (language == "en" && (word == "i" || word.startsWith("i'"))) "I" + word.substring(1) else word
 
     private fun costOf(s: Suggestion) = (freq[s.word] ?: 0) / 255.0 - s.score
 

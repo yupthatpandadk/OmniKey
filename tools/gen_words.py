@@ -50,6 +50,19 @@ for lang in ("en", "da"):
     if lang == "en":
         for w in hunspell_words():
             freq.setdefault(w, 3)  # real words that subtitles rarely use
+    if lang == "en":
+        # The subtitle lists split contractions ("don", "t"), so add them back, ranked like their base word
+        contractions = ("don't doesn't didn't isn't aren't wasn't weren't haven't hasn't hadn't won't wouldn't can't couldn't "
+                        "shouldn't mustn't needn't i'm i've i'll i'd you're you've you'll you'd he's he'll he'd she's she'll she'd "
+                        "it's it'll we're we've we'll we'd they're they've they'll they'd that's that'll what's where's who's how's "
+                        "there's here's let's y'all ain't").split()
+        for c in contractions:
+            base = c.split("'")[0]
+            freq[c] = max(freq.get(c, 0), min(250, freq.get(base, 150) + 10))
+            plain = c.replace("'", "")
+            # Drop apostrophe-less twins that aren't real words, so "dont" gets fixed to "don't"
+            if plain not in ("cant", "wont", "well", "were", "its", "hell", "shed", "shell", "id", "ill", "wed", "lets", "hes", "shes", "whos", "heres"):
+                freq.pop(plain, None)
     for one in (["a", "i"] if lang == "en" else ["i", "å", "ø"]):
         freq[one] = max(freq.get(one, 0), 200)
     data = "".join(f"{w}\t{c}\n" for w, c in sorted(freq.items(), key=lambda kv: -kv[1]))
