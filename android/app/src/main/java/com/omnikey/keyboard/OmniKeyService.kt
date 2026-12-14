@@ -106,6 +106,9 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
     private var swipePendingSpace = false
     /** (original word, corrected word) right after an autocorrect, for undo with backspace. */
     private var lastAutoCorrect: Pair<String, String>? = null
+    /** After backspacing into a corrected word: what you originally typed (shown as an undo suggestion). */
+    private var recomposedOriginal: String? = null
+    private var recomposeTime = 0L
     private var suggestions: List<StripItem> = emptyList()
     /** True right after OmniKey itself added a space (picked suggestion / punctuation). */
     private var autoSpaceAdded = false
@@ -324,8 +327,11 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
 
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        // Updates that were already on their way when we picked a word back up are stale.
+        if (android.os.SystemClock.uptimeMillis() - recomposeTime < 250) return
         // The user tapped somewhere else in the text: drop our composing word.
         if (composing.isNotEmpty() && (candidatesStart == -1 || newSelStart != candidatesEnd || newSelEnd != candidatesEnd)) {
+            recomposedOriginal = null
             composing.clear()
             currentInputConnection?.finishComposingText()
             swipePendingSpace = false
@@ -829,6 +835,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         val ch = if (shiftState != ShiftState.OFF && currentLayout?.isLetters == true) label.uppercase() else label
         lastAutoCorrect = null
         recentClip = null // like Gboard, the copied-text chip goes away once you type
+        recomposedOriginal = null
         // "word ." → "word. " when OmniKey added the space itself
         if (autoSpaceAdded && composing.isEmpty() && ch.length == 1 && ch[0] in ".,!?;:" &&
             ic.getTextBeforeCursor(1, 0)?.toString() == " "
@@ -902,31 +909,42 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         }
         swipePendingSpace = false
         autoSpaceAdded = false
+        // Like Gboard: ⌫ never puts a typo back by itself. It deletes normally, and when you
+        // backspace into a word that word becomes editable again with suggestions — after an
+        // autocorrect your original spelling is offered there (tap it to undo).
         val undo = lastAutoCorrect
-        if (undo != null && composing.isEmpty()) {
-            // Backspace right after an autocorrect puts back what you typed.
-            lastAutoCorrect = null
-            val before = ic.getTextBeforeCursor(undo.second.length + 1, 0)?.toString().orEmpty()
-            if (before == undo.second + " " || before == undo.second) {
-                ic.deleteSurroundingText(before.length, 0)
-                commit(undo.first)
-                dictionary?.learn(undo.first)
-                updateSuggestions()
-                return
-            }
-        }
         lastAutoCorrect = null
         if (composing.isNotEmpty()) {
             composing.deleteCharAt(composing.length - 1)
-            if (composing.isEmpty()) ic.commitText("", 1) else ic.setComposingText(composing, 1)
+            if (composing.isEmpty()) { ic.commitText("", 1); recomposedOriginal = null } else ic.setComposingText(composing, 1)
         } else {
             val sel = ic.getSelectedText(0)
             if (!sel.isNullOrEmpty()) ic.commitText("", 1)
             else if (Build.VERSION.SDK_INT >= 24) ic.deleteSurroundingTextInCodePoints(1, 0)
             else ic.deleteSurroundingText(1, 0)
+            if (sel.isNullOrEmpty()) recomposeBeforeCursor(undo?.takeIf { it.second.isNotEmpty() }?.first)
         }
         if (composing.isEmpty()) updateShiftFromContext()
         updateSuggestions()
+    }
+
+    /** Makes the word right before the cursor editable again (composing), like Gboard. */
+    private fun recomposeBeforeCursor(original: String?) {
+        if (!wantsSuggestions() || internal != null) return
+        val ic = currentInputConnection ?: return
+        val after = ic.getTextAfterCursor(1, 0)?.toString().orEmpty()
+        if (after.isNotEmpty() && after[0].isLetterOrDigit()) return
+        val before = ic.getTextBeforeCursor(64, 0)?.toString().orEmpty()
+        val word = Regex("[\\p{L}\\p{N}'-]+$").find(before)?.value ?: return
+        if (word.length > 40) return
+        val et = ic.getExtractedText(ExtractedTextRequest(), 0) ?: return
+        if (et.selectionStart != et.selectionEnd) return
+        val cursor = et.startOffset + et.selectionStart
+        if (cursor - word.length < 0) return
+        recomposeTime = android.os.SystemClock.uptimeMillis()
+        if (!ic.setComposingRegion(cursor - word.length, cursor)) return
+        composing.clear(); composing.append(word)
+        recomposedOriginal = original
     }
 
     private fun onEnter() {
@@ -1147,6 +1165,9 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
                 lastAutoCorrect = typed to fixed
             }
         }
+        // After backspacing into a corrected word, don't correct it again
+        if (recomposedOriginal != null) { final = typed; lastAutoCorrect = null }
+        recomposedOriginal = null
         ic.commitText(final, 1)
         if (prefs.learnWords && final == typed && !isIncognito() && !isLiteralField()) dictionary?.learn(typed)
         composing.clear()
@@ -1198,6 +1219,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
 
     private fun pickSuggestion(word: String, learn: Boolean) {
         val ic = currentInputConnection ?: return
+        recomposedOriginal = null
         if (composing.isNotEmpty()) {
             ic.setComposingText(word, 1)
             ic.finishComposingText()
@@ -1230,12 +1252,27 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         val typed = composing.toString()
         suggestJob = scope.launch {
             delay(25)
-            val words = withContext(Dispatchers.Default) { d.suggest(typed, 3) }.map { it.word }
+            val acOn = prefs.autoCorrect && !isLiteralField()
+            val (words, fix) = withContext(Dispatchers.Default) {
+                d.suggest(typed, 3).map { it.word } to (if (acOn) d.autoCorrect(typed, prefs.autoCorrectLevel) else null)
+            }
             val list = mutableListOf<StripItem>()
             if (prefs.shortcutsOn) shortcuts.expansionFor(typed)?.let { list += StripItem(it, StripItem.Kind.SHORTCUT) }
-            // Always offer exactly what was typed when it is not a known word.
-            if (!d.contains(typed)) list += StripItem(typed, StripItem.Kind.TYPED)
-            words.forEach { w -> if (list.none { it.text == w }) list += StripItem(w, StripItem.Kind.WORD) }
+            val original = recomposedOriginal
+            when {
+                // Backspaced into an autocorrected word: offer what you originally typed (tap = undo)
+                original != null && !original.equals(typed, ignoreCase = false) -> {
+                    list += StripItem(original, StripItem.Kind.TYPED)
+                    list += StripItem(typed, StripItem.Kind.WORD)
+                }
+                // Space will fix this word: show your spelling on the left, the fix bold in the middle
+                fix != null -> {
+                    list += StripItem(typed, StripItem.Kind.TYPED)
+                    list += StripItem(fix, StripItem.Kind.WORD)
+                }
+                !d.contains(typed) -> list += StripItem(typed, StripItem.Kind.TYPED)
+            }
+            words.forEach { w -> if (list.none { it.text.equals(w, ignoreCase = true) }) list += StripItem(w, StripItem.Kind.WORD) }
             val trimmed = list.take(3).toMutableList()
             if (prefs.emojiSuggestions) {
                 EmojiSuggest.forWord(this@OmniKeyService, typed)?.let {

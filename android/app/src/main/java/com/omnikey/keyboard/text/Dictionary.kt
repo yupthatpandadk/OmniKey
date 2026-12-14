@@ -118,19 +118,46 @@ class Dictionary(private val context: Context, val language: String) {
         if (!loaded || typed.length < 2) return null
         if (typed.any { !it.isLetter() && it != '\'' }) return null
         val w = typed.lowercase()
-        if (freq.containsKey(w)) return null
         if ((userCounts[w] ?: 0) >= 1) return null // the user has typed it before; trust them
-        val best = corrections(w, 1, if (level == "aggressive") 2.0 else null).firstOrNull() ?: return null
+        val known = freq[w] ?: 0
+        if (known >= COMMON) return null           // a normal word: leave it alone
         val (short, long, rare) = when (level) {
             "mild" -> Triple(0.5, 1.0, -0.3)
             "aggressive" -> Triple(1.5, 2.0, -1.2)
             else -> Triple(1.0, 1.5, -0.6)
         }
-        val allowed = if (w.length >= 6) long else short
-        if (best.score < rare) return null // too rare a word for such a big change
-        val cost = (freq[best.word] ?: 0) / 255.0 - best.score
-        if (cost > allowed) return null
-        return matchCase(typed, best.word)
+        val best = corrections(w, 3, if (level == "aggressive") 2.0 else null)
+            .maxByOrNull { (freq[it.word] ?: 0) / 255.0 - costOf(it) * 1.2 }
+        if (best != null) {
+            val fBest = freq[best.word] ?: 0
+            val cost = costOf(best)
+            if (known > 0) {
+                // A rare spelling that is really a typo of a common word ("teh", "thier", "cant")
+                val maxCost = if (level == "aggressive") 1.0 else 0.6
+                if (cost <= maxCost && fBest >= known + 80) return matchCase(typed, best.word)
+            } else {
+                val allowed = if (w.length >= 6) long else short
+                if (best.score >= rare && cost <= allowed) return matchCase(typed, best.word)
+            }
+        }
+        // Unknown and clearly the start of one common word ("becau" → "because")
+        if (known == 0 && w.length >= 4 && level != "mild") {
+            val comps = completionsOf(w, 2)
+            val top = comps.firstOrNull()
+            if (top != null && (freq[top] ?: 0) >= 170 && top.length - w.length <= 4 &&
+                (comps.getOrNull(1)?.let { (freq[top] ?: 0) - (freq[it] ?: 0) >= 40 } != false)
+            ) return matchCase(typed, top)
+        }
+        return null
+    }
+
+    private fun costOf(s: Suggestion) = (freq[s.word] ?: 0) / 255.0 - s.score
+
+    private fun completionsOf(w: String, max: Int): List<String> {
+        val out = ArrayList<String>()
+        var i = lowerBound(w)
+        while (i < sorted.size && sorted[i].startsWith(w)) { if (sorted[i] != w) out += sorted[i]; i++ }
+        return out.sortedByDescending { freq[it] ?: 0 }.take(max)
     }
 
     private fun corrections(w: String, max: Int, costOverride: Double? = null): List<Suggestion> {
@@ -171,7 +198,10 @@ class Dictionary(private val context: Context, val language: String) {
                     Proximity.isNeighbour(language, ca, cb) -> 0.5
                     else -> 1.0
                 }
-                var v = minOf(d[x - 1][y] + 1, d[x][y - 1] + 1, d[x - 1][y - 1] + sub)
+                // A missing/extra apostrophe is cheap ("cant" → "can't")
+                val del = if (ca == '\'') 0.3 else 1.0
+                val ins = if (cb == '\'') 0.3 else 1.0
+                var v = minOf(d[x - 1][y] + del, d[x][y - 1] + ins, d[x - 1][y - 1] + sub)
                 if (x > 1 && y > 1 && ca == b[y - 2] && a[x - 2] == cb) v = minOf(v, d[x - 2][y - 2] + 0.6)
                 d[x][y] = v
                 if (v < rowMin) rowMin = v
@@ -346,6 +376,8 @@ class Dictionary(private val context: Context, val language: String) {
 
     companion object {
         const val LEARN_THRESHOLD = 2
+        /** Words at least this common (0–255) are never autocorrected. */
+        private const val COMMON = 120
         private const val N = 48
 
         fun matchCase(typed: String, word: String): String = when {
