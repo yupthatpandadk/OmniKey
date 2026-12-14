@@ -14,6 +14,7 @@
         <ListPreference app:key="translate_target" app:title="Default translate language" app:entries="@array/translate_langs" app:entryValues="@array/translate_langs" app:defaultValue="English" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
     </PreferenceCategory>
     <PreferenceCategory app:title="In the keyboard" app:iconSpaceReserved="false">
+        <SwitchPreferenceCompat app:key="smart_compose" app:title="Smart Compose" app:summary="When you pause, your AI suggests how the sentence goes on (✨ in the suggestion bar)" app:defaultValue="true" app:iconSpaceReserved="false" />
         <SwitchPreferenceCompat app:key="ai_strip_button" app:title="✨ Finish my sentence" app:summary="A ✨ button next to suggestions that lets AI finish what you are typing" app:defaultValue="true" app:iconSpaceReserved="false" />
         <Preference app:key="open_prompts" app:title="Saved AI prompts" app:summary="Your own ⭐ buttons in the ✨ panel" app:iconSpaceReserved="false" />
     </PreferenceCategory>

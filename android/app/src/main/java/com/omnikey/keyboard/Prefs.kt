@@ -46,6 +46,15 @@ class Prefs(context: Context) {
     val vibrate get() = sp.getBoolean(K_VIBRATE, true)
     val vibrateMs get() = sp.getInt(K_VIBRATE_MS, 15)
     val keyHeightPercent get() = sp.getInt(K_KEY_HEIGHT, 100)
+    var floating: Boolean
+        get() = sp.getBoolean(K_FLOATING, false)
+        set(v) = sp.edit().putBoolean(K_FLOATING, v).apply()
+    var floatX: Float
+        get() = sp.getFloat("float_x", -1f)
+        set(v) = sp.edit().putFloat("float_x", v).apply()
+    var floatY: Float
+        get() = sp.getFloat("float_y", -1f)
+        set(v) = sp.edit().putFloat("float_y", v).apply()
     var oneHanded: String
         get() = sp.getString(K_ONE_HANDED, "off") ?: "off"
         set(v) = sp.edit().putString(K_ONE_HANDED, v).apply()
@@ -77,6 +86,7 @@ class Prefs(context: Context) {
     val aiTemperature get() = sp.getInt(K_AI_TEMPERATURE, 40) / 100.0
     val aiPersona get() = (sp.getString(K_AI_PERSONA, "") ?: "").trim()
     val aiStripButton get() = sp.getBoolean(K_AI_STRIP, true)
+    val smartCompose get() = sp.getBoolean(K_SMART_COMPOSE, true)
     val translateTarget: String
         get() = sp.getString(K_TRANSLATE_TARGET, "English") ?: "English"
 
@@ -112,6 +122,8 @@ class Prefs(context: Context) {
         /** Key row height at 100 %, same as Gboard's default. */
         const val BASE_KEY_HEIGHT_DP = 50f
         const val K_LANGUAGE_KEY = "language_key"
+        const val K_FLOATING = "floating"
+        const val K_SMART_COMPOSE = "smart_compose"
         const val K_AUTOCORRECT_LEVEL = "autocorrect_level"
         const val K_NEXT_WORD = "next_word"
         const val K_EMOJI_SUGGEST = "emoji_suggestions"

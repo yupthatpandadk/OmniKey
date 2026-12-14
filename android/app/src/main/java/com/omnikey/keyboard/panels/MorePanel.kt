@@ -26,6 +26,7 @@ class MorePanel(host: OmniKeyService) : Panel(host) {
             item(Icons.TOOLS, "Text editing") { host.showPanel("tools") },
             item(Icons.MIC, "Voice typing") { host.showPanel("voice") },
             item(Icons.ONE_HAND, "One-handed") { cycleOneHanded() },
+            item(Icons.FLOAT, if (host.prefs.floating) "Dock" else "Floating") { host.toggleFloating() },
             item(Icons.SETTINGS, "Settings") { host.openSettings() },
         )
         val grid = GridLayout(ctx).apply { columnCount = 4; setPadding(dp(6f), dp(6f), dp(6f), 0) }

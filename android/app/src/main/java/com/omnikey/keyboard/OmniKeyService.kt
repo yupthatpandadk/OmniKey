@@ -72,6 +72,9 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
     var kbTheme: KeyboardTheme = Themes.presets.first(); private set
 
     private lateinit var root: LinearLayout
+    /** Full-window holder so the keyboard can float; touches outside it go to the app. */
+    private lateinit var outer: FrameLayout
+    private lateinit var floatHandle: View
     private lateinit var strip: LinearLayout
     private lateinit var content: FrameLayout
     private lateinit var panelHost: FrameLayout
@@ -193,9 +196,103 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
             applyNavPadding()
             insets
         }
+        // Floating mode: a drag handle under the keys, like Gboard
+        floatHandle = FrameLayout(this).apply {
+            visibility = View.GONE
+            addView(View(this@OmniKeyService).apply {
+                background = Ui.rounded(ColorUtils.setAlphaComponent(kbTheme.text, 120), dp(3f).toFloat())
+            }, FrameLayout.LayoutParams(dp(56f), dp(5f), Gravity.CENTER))
+            setOnTouchListener(FloatDrag())
+        }
+        root.addView(floatHandle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(22f)))
+        outer = FrameLayout(this).apply { clipChildren = false }
+        outer.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
         settingsDirty = true
         applySettings()
-        return root
+        return outer
+    }
+
+    // ------------------------------------------------------------------ floating keyboard
+
+    fun toggleFloating() {
+        prefs.floating = !prefs.floating
+        closePanel()
+        applyFloating()
+    }
+
+    private fun applyFloating() {
+        if (!::outer.isInitialized) return
+        val floating = prefs.floating
+        val dm = resources.displayMetrics
+        val lpOuter = outer.layoutParams ?: ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        lpOuter.height = if (floating) dm.heightPixels else ViewGroup.LayoutParams.WRAP_CONTENT
+        outer.layoutParams = lpOuter
+        val lp = root.layoutParams as FrameLayout.LayoutParams
+        if (floating) {
+            lp.width = (dm.widthPixels * 0.82f).toInt()
+            lp.gravity = Gravity.TOP or Gravity.START
+            root.background = Ui.rounded(kbTheme.background, dp(22f).toFloat())
+            root.clipToOutline = true
+            root.elevation = dp(8f).toFloat()
+            val x = if (prefs.floatX >= 0) prefs.floatX else (dm.widthPixels - lp.width) / 2f
+            val y = if (prefs.floatY >= 0) prefs.floatY else dm.heightPixels * 0.45f
+            root.translationX = x; root.translationY = y
+            floatHandle.visibility = View.VISIBLE
+            keyboard.oneHanded = "off"
+        } else {
+            lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+            lp.gravity = Gravity.BOTTOM
+            root.setBackgroundColor(kbTheme.background)
+            root.clipToOutline = false
+            root.elevation = 0f
+            root.translationX = 0f; root.translationY = 0f
+            floatHandle.visibility = View.GONE
+            keyboard.oneHanded = prefs.oneHanded
+        }
+        root.layoutParams = lp
+        applyNavPadding()
+        root.post { clampFloat() }
+    }
+
+    /** Keep the floating keyboard fully on screen. */
+    private fun clampFloat() {
+        if (!prefs.floating || outer.height == 0) return
+        root.translationX = root.translationX.coerceIn(0f, (outer.width - root.width).toFloat().coerceAtLeast(0f))
+        root.translationY = root.translationY.coerceIn(0f, (outer.height - root.height - insetNavBottom).toFloat().coerceAtLeast(0f))
+    }
+
+    private inner class FloatDrag : View.OnTouchListener {
+        private var lastX = 0f; private var lastY = 0f
+        @android.annotation.SuppressLint("ClickableViewAccessibility")
+        override fun onTouch(v: View, e: android.view.MotionEvent): Boolean {
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { lastX = e.rawX; lastY = e.rawY }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    root.translationX += e.rawX - lastX
+                    root.translationY += e.rawY - lastY
+                    lastX = e.rawX; lastY = e.rawY
+                    clampFloat()
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    prefs.floatX = root.translationX; prefs.floatY = root.translationY
+                    root.requestLayout() // update the touchable area
+                }
+            }
+            return true
+        }
+    }
+
+    override fun onComputeInsets(outInsets: android.inputmethodservice.InputMethodService.Insets) {
+        super.onComputeInsets(outInsets)
+        if (!::outer.isInitialized || !prefs.floating || !root.isLaidOut) return
+        // The app keeps its full size; only the floating keyboard takes touches.
+        val o = IntArray(2); outer.getLocationInWindow(o)
+        val bottom = o[1] + outer.height
+        outInsets.contentTopInsets = bottom
+        outInsets.visibleTopInsets = bottom
+        val r = IntArray(2); root.getLocationInWindow(r)
+        outInsets.touchableInsets = android.inputmethodservice.InputMethodService.Insets.TOUCHABLE_INSETS_REGION
+        outInsets.touchableRegion.set(r[0], r[1], r[0] + root.width, r[1] + root.height)
     }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
@@ -259,7 +356,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         keyboard.showHints = prefs.showKeyHints
         keyboard.keyBorders = prefs.keyBorders
         keyboard.keyHeightPx = (dp(Prefs.BASE_KEY_HEIGHT_DP) * prefs.keyHeightPercent / 100f).toInt()
-        keyboard.oneHanded = prefs.oneHanded
+        keyboard.oneHanded = if (prefs.floating) "off" else prefs.oneHanded
         keyboard.keyGapDp = prefs.keyGapDp.toFloat()
         keyboard.keyRadiusDp = prefs.keyRadiusDp.toFloat()
         keyboard.labelScale = prefs.labelSizePercent / 100f
@@ -269,6 +366,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         keyboard.cursorStepDp = prefs.cursorSpeed.toFloat()
         keyboard.keyTypeface = com.omnikey.keyboard.theme.Fonts.forId(prefs.font)
         runCatching { window?.window?.navigationBarColor = t.background }
+        applyFloating()
         currentInputEditorInfo?.let { chooseLayoutFor(it) } ?: setLayout(lettersLayout())
         renderStrip()
     }
@@ -303,6 +401,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
         if (bottom == 0 && Build.VERSION.SDK_INT >= 35) {
             bottom = systemDimen("navigation_bar_frame_height").takeIf { it > 0 } ?: systemDimen("navigation_bar_height")
         }
+        if (::outer.isInitialized && prefs.floating) bottom = 0
         if (root.paddingBottom != bottom) root.setPadding(0, 0, 0, bottom)
     }
 
@@ -680,6 +779,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
     override fun onPress() = feedback()
 
     override fun onKey(key: Key) {
+        typingSeq++
         val inp = internal
         if (inp != null) { onInternalKey(inp, key); return }
         when (key.type) {
@@ -914,6 +1014,7 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
     }
 
     override fun onSwipe(path: String) {
+        typingSeq++
         val d = dictionary ?: return
         val inp = internal
         val g = pendingGesture
@@ -942,7 +1043,8 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
             ic.setComposingText(composing, 1)
             swipePendingSpace = true
             if (shiftState == ShiftState.ON) { shiftState = ShiftState.OFF; keyboard.shift = shiftState }
-            suggestions = words.map { applyShiftCase(it) }.distinct().take(3).map { StripItem(it, StripItem.Kind.WORD) }
+            suggestions = words.map { applyShiftCase(it) }.distinct().take(3).map { StripItem(it, StripItem.Kind.WORD) } +
+                (if (prefs.emojiSuggestions) listOfNotNull(EmojiSuggest.forWord(this@OmniKeyService, words.first())?.let { StripItem(it, StripItem.Kind.EMOJI) }) else emptyList())
             renderStrip()
         }
     }
@@ -1135,7 +1237,9 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
             words.forEach { w -> if (list.none { it.text == w }) list += StripItem(w, StripItem.Kind.WORD) }
             val trimmed = list.take(3).toMutableList()
             if (prefs.emojiSuggestions) {
-                EmojiSuggest.forWord(this@OmniKeyService, typed)?.let { trimmed += StripItem(it, StripItem.Kind.EMOJI) }
+                EmojiSuggest.forWord(this@OmniKeyService, typed)?.let {
+                    trimmed += StripItem(com.omnikey.keyboard.panels.SkinTones.withSaved(this@OmniKeyService, it), StripItem.Kind.EMOJI)
+                }
             }
             suggestions = trimmed
             renderStrip()
@@ -1162,6 +1266,37 @@ class OmniKeyService : android.inputmethodservice.InputMethodService(), Keyboard
             StripItem(if (cap) it.replaceFirstChar { c -> c.uppercase() } else it, StripItem.Kind.PREDICTION)
         }
         renderStrip()
+        scheduleSmartCompose(before)
+    }
+
+    // ------------------------------------------------------------------ Smart Compose
+
+    private var composeJob: Job? = null
+    private var typingSeq = 0
+
+    /**
+     * Gboard's Smart Compose: when you pause after a word, your AI suggests how the
+     * sentence goes on. It shows as ✨ in the strip; tap it to add the words.
+     */
+    private fun scheduleSmartCompose(before: String) {
+        composeJob?.cancel()
+        if (!prefs.smartCompose || !aiStripAvailable() || isLiteralField() || internal != null || openPanel != null) return
+        if (before.isEmpty() || !before.last().isWhitespace()) return
+        val sentence = before.substring(before.indexOfLast { it == '.' || it == '!' || it == '?' || it == '\n' } + 1)
+        if (Regex("[\\p{L}']+").findAll(sentence).count() < 2) return
+        val seq = typingSeq
+        composeJob = scope.launch {
+            delay(1100)
+            if (seq != typingSeq) return@launch
+            val ic = currentInputConnection ?: return@launch
+            val text = ic.getTextBeforeCursor(1200, 0)?.toString().orEmpty()
+            val r = try { AiClient(prefs).continueText(text) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { "" }
+            val words = r.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.take(8).joinToString(" ")
+            if (words.isNotEmpty() && seq == typingSeq && composing.isEmpty() && openPanel == null) {
+                suggestions = listOf(StripItem(words, StripItem.Kind.AI)) + suggestions.filter { it.kind == StripItem.Kind.PREDICTION }.take(1)
+                renderStrip()
+            }
+        }
     }
 
     private fun updateShiftFromContext() {

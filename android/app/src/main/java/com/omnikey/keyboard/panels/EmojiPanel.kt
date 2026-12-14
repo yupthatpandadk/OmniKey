@@ -92,6 +92,60 @@ class EmojiPanel(host: OmniKeyService) : Panel(host) {
         return root
     }
 
+    /** Long-press: pick a skin tone; it is remembered for this emoji. */
+    private fun showTones(anchor: View, base: String) {
+        host.feedback()
+        val row = Ui.row(ctx).apply {
+            setPadding(dp(6f), dp(6f), dp(6f), dp(6f))
+            background = Ui.rounded(t.specialKey, dp(16f).toFloat())
+            elevation = dp(6f).toFloat()
+        }
+        val popup = android.widget.PopupWindow(row, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, true)
+        val current = SkinTones.saved(host, base)
+        SkinTones.tones.forEach { tone ->
+            val e = SkinTones.apply(base, tone)
+            row.addView(TextView(ctx).apply {
+                text = e
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
+                gravity = Gravity.CENTER
+                background = Ui.rounded(if (tone == current) t.accent else 0, dp(12f).toFloat())
+                setOnClickListener {
+                    host.feedback()
+                    SkinTones.save(host, base, tone)
+                    host.commitFromPanel(e)
+                    addRecent(base)
+                    popup.dismiss()
+                    host.showPanel("emoji")
+                }
+            }, LinearLayout.LayoutParams(dp(48f), dp(52f)))
+        }
+        popup.isOutsideTouchable = true
+        popup.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0))
+        row.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        val xOff = (anchor.width - row.measuredWidth) / 2
+        popup.showAsDropDown(anchor, xOff, -anchor.height - row.measuredHeight - dp(4f))
+    }
+
+    /** Tiny triangle in the bottom-right corner. */
+    private class TonesMark(private val color: Int, private val size: Float) : android.graphics.drawable.Drawable() {
+        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        override fun draw(canvas: android.graphics.Canvas) {
+            val b = bounds
+            paint.color = color
+            val p = android.graphics.Path().apply {
+                moveTo(b.right - size * 1.6f, b.bottom - size * 0.6f)
+                lineTo(b.right - size * 0.6f, b.bottom - size * 0.6f)
+                lineTo(b.right - size * 0.6f, b.bottom - size * 1.6f)
+                close()
+            }
+            canvas.drawPath(p, paint)
+        }
+        override fun setAlpha(alpha: Int) {}
+        override fun setColorFilter(cf: android.graphics.ColorFilter?) {}
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+    }
+
     override fun onHidden() { /* keep category; clear search next time */ }
 
     private inner class EmojiAdapter(val items: List<String>) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
@@ -106,14 +160,21 @@ class EmojiPanel(host: OmniKeyService) : Panel(host) {
             return object : RecyclerView.ViewHolder(tv) {}
         }
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
-            val e = items[position]
+            val base = items[position]
+            val toned = SkinTones.supports(base)
+            val shown = if (toned) SkinTones.withSaved(host, base) else base
             (holder.itemView as TextView).apply {
-                text = e
+                text = shown
+                // Small corner mark on emoji that have skin tones, like Gboard
+                foreground = if (toned) TonesMark(t.hint, dp(5f).toFloat()) else null
                 setOnClickListener {
                     host.feedback()
-                    host.commitFromPanel(e)
-                    addRecent(e)
+                    host.commitFromPanel(shown)
+                    addRecent(base)
                     searchQuery = null
+                }
+                setOnLongClickListener { v ->
+                    if (toned) { showTones(v, base); true } else false
                 }
             }
         }
