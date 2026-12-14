@@ -12,66 +12,31 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.omnikey.keyboard.OmniKeyService
 import com.omnikey.keyboard.ui.IconView
 import com.omnikey.keyboard.ui.Icons
 
 /**
- * Gboard-style clipboard: a grid of cards, pinned items first.
- * Tap a card to paste. Long-press to select it, then rename, pin/unpin, copy or delete.
+ * Two tabs:
+ *  • Clipboard – what you copied recently, as a grid of cards (pins are not shown here).
+ *  • Pinned – your saved texts as a clean list with names, ready to paste.
+ * Tap = paste. Long-press = select (pin/unpin, rename, copy, delete).
  */
 class ClipboardPanel(host: OmniKeyService) : Panel(host) {
 
-    private var pinnedOnly = false
+    private var pinnedTab = false
     private var selectedId: Long? = null
-
-    private sealed class Row {
-        data class Header(val title: String, val icon: String?) : Row()
-        data class Card(val clip: Clip) : Row()
-    }
 
     override fun build(): View {
         val root = Ui.column(ctx)
         root.addView(topBar())
 
         val all = host.clipStore.all()
-        val pins = all.filter { it.pinned }
-        val recent = all.filter { !it.pinned }
-        val rows = mutableListOf<Row>()
-        if (pinnedOnly) {
-            pins.forEach { rows += Row.Card(it) }
-        } else {
-            if (pins.isNotEmpty()) {
-                rows += Row.Header("Pinned", Icons.PIN)
-                pins.forEach { rows += Row.Card(it) }
-            }
-            if (recent.isNotEmpty() && host.prefs.clipboardHistory) {
-                if (pins.isNotEmpty()) rows += Row.Header("Recent", null)
-                recent.forEach { rows += Row.Card(it) }
-            }
-        }
         if (selectedId != null && all.none { it.id == selectedId }) selectedId = null
-
         val body = FrameLayout(ctx)
-        when {
-            !host.prefs.clipboardHistory && !pinnedOnly && pins.isEmpty() ->
-                body.addView(empty(Icons.CLIPBOARD, "Clipboard history is off", "Turn it on in OmniKey settings → Clipboard."))
-            rows.isEmpty() && pinnedOnly ->
-                body.addView(empty(Icons.PIN, "No pins yet", "Pin texts you paste often, like your address or email. Tap + to add one."))
-            rows.isEmpty() ->
-                body.addView(empty(Icons.CLIPBOARD, "Nothing copied yet", "Text you copy shows up here."))
-            else -> body.addView(RecyclerView(ctx).apply {
-                val glm = GridLayoutManager(ctx, 2)
-                glm.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
-                    override fun getSpanSize(position: Int) = if (rows[position] is Row.Header) 2 else 1
-                }
-                layoutManager = glm
-                setPadding(dp(6f), 0, dp(6f), dp(4f))
-                clipToPadding = false
-                adapter = Adapter(rows)
-            })
-        }
+        if (pinnedTab) buildPinned(body, all.filter { it.pinned }) else buildClipboard(body, all.filter { !it.pinned })
         root.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(if (selectedId != null) actionBar() else bottomBar())
         return root
@@ -79,29 +44,35 @@ class ClipboardPanel(host: OmniKeyService) : Panel(host) {
 
     override fun onHidden() { selectedId = null }
 
-    // ---------------------------------------------------------------- top bar: All | Pinned  ·  +  clear
+    // ---------------------------------------------------------------- tabs: Clipboard | Pinned
 
     private fun topBar(): View = Ui.row(ctx).apply {
         setPadding(dp(8f), dp(6f), dp(6f), dp(4f))
-        val tabs = Ui.row(ctx).apply { background = Ui.rounded(t.key, dp(20f).toFloat()); setPadding(dp(3f), dp(3f), dp(3f), dp(3f)) }
-        listOf(false to "All", true to "Pinned").forEach { (pinTab, label) ->
-            val on = pinnedOnly == pinTab
-            tabs.addView(TextView(ctx).apply {
-                text = label
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                setTextColor(if (on) t.onAccent else t.text)
-                if (on) setTypeface(typeface, Typeface.BOLD)
+        val tabs = Ui.row(ctx).apply { background = Ui.rounded(t.key, dp(22f).toFloat()); setPadding(dp(3f), dp(3f), dp(3f), dp(3f)) }
+        val pinCount = host.clipStore.pinned().size
+        listOf(false to "Clipboard", true to "Pinned${if (pinCount > 0) "  $pinCount" else ""}").forEach { (pin, label) ->
+            val on = pinnedTab == pin
+            tabs.addView(Ui.row(ctx).apply {
                 gravity = Gravity.CENTER
-                setPadding(dp(16f), 0, dp(16f), 0)
-                background = Ui.rounded(if (on) t.accent else 0, dp(17f).toFloat())
-                setOnClickListener { host.feedback(); pinnedOnly = pinTab; selectedId = null; host.showPanel("clipboard") }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34f)))
+                setPadding(dp(14f), 0, dp(16f), 0)
+                background = Ui.rounded(if (on) t.accent else 0, dp(19f).toFloat())
+                addView(IconView(ctx, if (pin) Icons.PIN else Icons.CLIPBOARD, if (on) t.onAccent else t.text, 0, 16f),
+                    LinearLayout.LayoutParams(dp(20f), dp(20f)))
+                addView(TextView(ctx).apply {
+                    text = label
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    setTextColor(if (on) t.onAccent else t.text)
+                    if (on) setTypeface(typeface, Typeface.BOLD)
+                    setPadding(dp(6f), 0, 0, 0)
+                })
+                setOnClickListener { host.feedback(); pinnedTab = pin; selectedId = null; host.showPanel("clipboard") }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38f)))
         }
         addView(tabs)
         addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
-        addView(iconButton(Icons.PLUS) { newPin() })
-        addView(iconButton(Icons.CLEAR_ALL) {
-            host.clipStore.clearUnpinned(); host.toast("Cleared — pins are kept"); host.showPanel("clipboard")
+        if (pinnedTab) addView(iconButton(Icons.PLUS) { newPin() })
+        else addView(iconButton(Icons.DELETE) {
+            host.clipStore.clearUnpinned(); host.toast("Clipboard cleared — pins are kept"); host.showPanel("clipboard")
         })
     }
 
@@ -109,78 +80,120 @@ class ClipboardPanel(host: OmniKeyService) : Panel(host) {
         IconView(ctx, icon, t.text, 0, size).apply {
             background = Ui.ripple(Ui.rounded(0, dp(20f).toFloat()), t)
             setOnClickListener { host.feedback(); onClick() }
-            layoutParams = LinearLayout.LayoutParams(dp(40f), dp(40f))
+            layoutParams = LinearLayout.LayoutParams(dp(42f), dp(42f))
         }
 
-    // ---------------------------------------------------------------- cards
+    // ---------------------------------------------------------------- Clipboard tab: grid of recent copies
 
-    private inner class Adapter(val rows: List<Row>) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-        override fun getItemCount() = rows.size
-        override fun getItemViewType(position: Int) = if (rows[position] is Row.Header) 0 else 1
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
-            val v: View = if (viewType == 0) Ui.row(parent.context).apply {
-                setPadding(dp(8f), dp(8f), dp(8f), dp(2f))
-                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            } else FrameLayout(parent.context).apply {
-                layoutParams = ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(92f)).apply {
-                    setMargins(dp(3f), dp(3f), dp(3f), dp(3f))
-                }
-            }
-            return object : RecyclerView.ViewHolder(v) {}
-        }
-
-        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
-            when (val row = rows[position]) {
-                is Row.Header -> {
-                    val v = holder.itemView as LinearLayout
-                    v.removeAllViews()
-                    row.icon?.let { v.addView(IconView(ctx, it, t.hint, 0, 14f), LinearLayout.LayoutParams(dp(18f), dp(18f))) }
-                    v.addView(Ui.label(ctx, t, row.title, 13f, t.hint).apply { setPadding(dp(4f), 0, 0, 0) })
-                }
-                is Row.Card -> bindCard(holder.itemView as FrameLayout, row.clip)
-            }
+    private fun buildClipboard(body: FrameLayout, clips: List<Clip>) {
+        when {
+            !host.prefs.clipboardHistory ->
+                body.addView(empty(Icons.CLIPBOARD, "Clipboard history is off", "Turn it on in OmniKey settings → Clipboard."))
+            clips.isEmpty() ->
+                body.addView(empty(Icons.CLIPBOARD, "Nothing copied yet", "Text you copy shows up here. Long-press a card to pin it."))
+            else -> body.addView(RecyclerView(ctx).apply {
+                layoutManager = GridLayoutManager(ctx, 2)
+                setPadding(dp(6f), dp(2f), dp(6f), dp(4f))
+                clipToPadding = false
+                adapter = SimpleAdapter(clips.size, { parent ->
+                    FrameLayout(parent.context).apply {
+                        layoutParams = ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(86f)).apply {
+                            setMargins(dp(3f), dp(3f), dp(3f), dp(3f))
+                        }
+                    }
+                }) { v, i -> bindClipCard(v as FrameLayout, clips[i]) }
+            })
         }
     }
 
-    private fun bindCard(card: FrameLayout, clip: Clip) {
+    private fun bindClipCard(card: FrameLayout, clip: Clip) {
         card.removeAllViews()
         val selected = clip.id == selectedId
         card.background = Ui.ripple(
-            Ui.rounded(if (selected) ColorUtils.blendARGB(t.key, t.accent, 0.18f) else t.key, dp(14f).toFloat(),
+            Ui.rounded(if (selected) ColorUtils.blendARGB(t.key, t.accent, 0.18f) else t.key, dp(16f).toFloat(),
                 if (selected) t.accent else null, if (selected) dp(2f) else 0), t
         )
-        val col = Ui.column(ctx).apply { setPadding(dp(12f), dp(10f), dp(12f), dp(8f)) }
-        if (clip.name != null) {
-            // Named pin: just the name, big and clear. Tapping still pastes the hidden text.
-            col.addView(TextView(ctx).apply {
-                text = clip.name
-                setTextColor(t.text)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-                setTypeface(typeface, Typeface.BOLD)
-                maxLines = 2
-                ellipsize = TextUtils.TruncateAt.END
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        } else {
-            col.addView(TextView(ctx).apply {
-                text = clip.text.replace(Regex("\\s+"), " ")
-                setTextColor(t.text)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                maxLines = 3
-                ellipsize = TextUtils.TruncateAt.END
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        }
+        val col = Ui.column(ctx).apply { setPadding(dp(14f), dp(10f), dp(12f), dp(8f)) }
+        col.addView(TextView(ctx).apply {
+            text = clip.text.replace(Regex("\\s+"), " ").trim()
+            setTextColor(t.text)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         col.addView(Ui.label(ctx, t, DateUtils.getRelativeTimeSpanString(clip.time).toString(), 11f, t.hint).apply { maxLines = 1 })
         card.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        if (clip.pinned) {
-            card.addView(IconView(ctx, Icons.PIN, t.accent, 0, 14f),
-                FrameLayout.LayoutParams(dp(22f), dp(22f), Gravity.TOP or Gravity.END).apply { setMargins(0, dp(4f), dp(4f), 0) })
+        wireTapAndSelect(card, clip, selected)
+    }
+
+    // ---------------------------------------------------------------- Pinned tab: named list
+
+    private fun buildPinned(body: FrameLayout, pins: List<Clip>) {
+        if (pins.isEmpty()) {
+            body.addView(empty(Icons.PIN, "No pins yet",
+                "Save texts you paste often – your address, email, a reply. Tap + to add one, or long-press something in Clipboard."))
+            return
         }
-        card.setOnClickListener {
+        body.addView(RecyclerView(ctx).apply {
+            layoutManager = LinearLayoutManager(ctx)
+            setPadding(dp(8f), dp(2f), dp(8f), dp(4f))
+            clipToPadding = false
+            adapter = SimpleAdapter(pins.size, { parent ->
+                Ui.row(parent.context).apply {
+                    layoutParams = ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(60f)).apply {
+                        setMargins(0, dp(3f), 0, dp(3f))
+                    }
+                }
+            }) { v, i -> bindPinRow(v as LinearLayout, pins[i]) }
+        })
+    }
+
+    private fun bindPinRow(row: LinearLayout, clip: Clip) {
+        row.removeAllViews()
+        val selected = clip.id == selectedId
+        row.setPadding(dp(10f), 0, dp(4f), 0)
+        row.background = Ui.ripple(
+            Ui.rounded(if (selected) ColorUtils.blendARGB(t.key, t.accent, 0.18f) else t.key, dp(18f).toFloat(),
+                if (selected) t.accent else null, if (selected) dp(2f) else 0), t
+        )
+        // Round badge with the first letter (or a pin)
+        val badgeText = (clip.name ?: clip.text).trim().firstOrNull { it.isLetterOrDigit() }?.uppercase()
+        row.addView(FrameLayout(ctx).apply {
+            background = Ui.rounded(ColorUtils.setAlphaComponent(t.accent, 60), dp(18f).toFloat())
+            if (badgeText != null) addView(TextView(ctx).apply {
+                text = badgeText; setTextColor(t.accent); setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
+            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            else addView(IconView(ctx, Icons.PIN, t.accent, 0, 18f),
+                FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }, LinearLayout.LayoutParams(dp(36f), dp(36f)))
+
+        val texts = Ui.column(ctx).apply { setPadding(dp(12f), 0, dp(8f), 0); gravity = Gravity.CENTER_VERTICAL }
+        texts.addView(TextView(ctx).apply {
+            // Named pins show only their name; the text stays hidden until pasted
+            text = clip.name ?: clip.text.replace(Regex("\\s+"), " ").trim()
+            setTextColor(t.text)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            if (clip.name != null) setTypeface(typeface, Typeface.BOLD)
+            maxLines = if (clip.name != null) 1 else 2
+            ellipsize = TextUtils.TruncateAt.END
+        })
+        if (clip.name != null) texts.addView(Ui.label(ctx, t, "Tap to paste", 11f, t.hint))
+        row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        row.addView(IconView(ctx, Icons.EDIT, t.hint, 0, 18f).apply {
+            background = Ui.ripple(Ui.rounded(0, dp(20f).toFloat()), t)
+            setOnClickListener { host.feedback(); rename(clip) }
+        }, LinearLayout.LayoutParams(dp(42f), dp(42f)))
+        wireTapAndSelect(row, clip, selected)
+    }
+
+    private fun wireTapAndSelect(v: View, clip: Clip, selected: Boolean) {
+        v.setOnClickListener {
             host.feedback()
             if (selectedId != null) { selectedId = if (selected) null else clip.id; host.showPanel("clipboard") }
             else host.commitFromPanel(clip.text)
         }
-        card.setOnLongClickListener { host.feedback(); selectedId = clip.id; host.showPanel("clipboard"); true }
+        v.setOnLongClickListener { host.feedback(); selectedId = clip.id; host.showPanel("clipboard"); true }
     }
 
     // ---------------------------------------------------------------- selection actions
@@ -188,12 +201,12 @@ class ClipboardPanel(host: OmniKeyService) : Panel(host) {
     private fun actionBar(): View {
         val clip = host.clipStore.all().firstOrNull { it.id == selectedId } ?: return bottomBar()
         return Ui.row(ctx).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52f))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54f))
             setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
             fun action(icon: String, label: String, onClick: () -> Unit) {
                 addView(Ui.column(ctx).apply {
                     gravity = Gravity.CENTER
-                    background = Ui.ripple(Ui.rounded(t.specialKey, dp(12f).toFloat()), t)
+                    background = Ui.ripple(Ui.rounded(t.specialKey, dp(14f).toFloat()), t)
                     addView(IconView(ctx, icon, t.text, 0, 18f), LinearLayout.LayoutParams(dp(22f), dp(22f)))
                     addView(Ui.label(ctx, t, label, 10f, t.text))
                     setOnClickListener { host.feedback(); onClick() }
@@ -201,7 +214,8 @@ class ClipboardPanel(host: OmniKeyService) : Panel(host) {
             }
             action(Icons.CLOSE, "Cancel") { selectedId = null; host.showPanel("clipboard") }
             action(Icons.PIN, if (clip.pinned) "Unpin" else "Pin") {
-                host.clipStore.togglePin(clip.id); host.showPanel("clipboard")
+                host.clipStore.togglePin(clip.id); selectedId = null
+                host.toast(if (clip.pinned) "Moved to Clipboard" else "📌 Pinned"); host.showPanel("clipboard")
             }
             action(Icons.EDIT, "Rename") { rename(clip) }
             action(Icons.COPY, "Copy") { host.copyToClipboard(clip.text); host.toast("Copied") }
@@ -222,7 +236,7 @@ class ClipboardPanel(host: OmniKeyService) : Panel(host) {
     private fun newPin() {
         host.startInternalInput("Text to pin (address, email, reply…)") { text ->
             if (text.isBlank()) return@startInternalInput
-            pinnedOnly = true
+            pinnedTab = true
             val id = host.clipStore.addPinned(text) ?: return@startInternalInput
             host.showPanel("clipboard")
             host.startInternalInput("Name it (optional), e.g. My email") { name ->
@@ -234,10 +248,26 @@ class ClipboardPanel(host: OmniKeyService) : Panel(host) {
 
     private fun empty(icon: String, title: String, text: String) = Ui.column(ctx).apply {
         gravity = Gravity.CENTER
-        setPadding(dp(24f), dp(8f), dp(24f), dp(8f))
-        addView(IconView(ctx, icon, t.hint, 0, 30f), LinearLayout.LayoutParams(dp(40f), dp(40f)))
-        addView(Ui.label(ctx, t, title, 15f, t.text).apply { gravity = Gravity.CENTER; setTypeface(typeface, Typeface.BOLD) })
+        setPadding(dp(28f), dp(8f), dp(28f), dp(8f))
+        addView(FrameLayout(ctx).apply {
+            background = Ui.rounded(t.key, dp(28f).toFloat())
+            addView(IconView(ctx, icon, t.hint, 0, 26f), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }, LinearLayout.LayoutParams(dp(56f), dp(56f)))
+        addView(Ui.label(ctx, t, title, 15f, t.text).apply {
+            gravity = Gravity.CENTER; setTypeface(typeface, Typeface.BOLD); setPadding(0, dp(10f), 0, dp(2f))
+        })
         addView(Ui.label(ctx, t, text, 13f, t.hint).apply { gravity = Gravity.CENTER })
         layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+    }
+
+    /** Minimal adapter: create a view, then fill it for each position. */
+    private class SimpleAdapter(
+        private val count: Int,
+        private val create: (ViewGroup) -> View,
+        private val bind: (View, Int) -> Unit,
+    ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+        override fun getItemCount() = count
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = object : RecyclerView.ViewHolder(create(parent)) {}
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) = bind(holder.itemView, position)
     }
 }
