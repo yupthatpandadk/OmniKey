@@ -30,6 +30,17 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -213,6 +224,10 @@ data class ClipboardEntry(
 
     val backingFile: String? = null,
     val sizeMb: Float? = null,
+
+    // Modification (pinned feature): optional display name for a pinned item.
+    // When set, the Pinned tab shows only the name; pasting still inserts the text.
+    val name: String? = null,
 )
 
 fun ClipboardEntry.getFile(context: Context): File? =
@@ -385,6 +400,138 @@ fun ClipboardEntryView(modifier: Modifier, clipboardEntry: ClipboardEntry, onPas
 
 
 
+
+// ---- Modification: Pinned tab UI (added to this copy of FUTO Keyboard) ----
+
+@Composable
+fun ClipboardTabRow(pinnedTab: Boolean, clipCount: Int, pinnedCount: Int, onSelect: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        ClipboardTabChip(
+            text = stringResource(R.string.action_clipboard_manager_tab_clipboard) + " ($clipCount)",
+            selected = !pinnedTab,
+            modifier = Modifier.weight(1.0f),
+            onClick = { onSelect(false) }
+        )
+        ClipboardTabChip(
+            text = stringResource(R.string.action_clipboard_manager_tab_pinned) + " ($pinnedCount)",
+            selected = pinnedTab,
+            modifier = Modifier.weight(1.0f),
+            onClick = { onSelect(true) }
+        )
+    }
+}
+
+@Composable
+private fun ClipboardTabChip(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = if(selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
+        contentColor = if(selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        modifier = modifier
+            .height(36.dp)
+            .clip(RoundedCornerShape(50))
+            .clickable { onClick() }
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(text, style = Typography.SmallMl, fontWeight = if(selected) FontWeight.Bold else FontWeight.Normal, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+fun NewPinButton(onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 6.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { onClick() }
+    ) {
+        Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(stringResource(R.string.action_clipboard_manager_new_pin), style = Typography.SmallMl, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+@Composable
+fun PinnedEntryView(
+    modifier: Modifier,
+    clipboardEntry: ClipboardEntry,
+    onPaste: (ClipboardEntry) -> Unit,
+    onRename: (ClipboardEntry) -> Unit,
+    onUnpin: (ClipboardEntry) -> Unit,
+    onRemove: (ClipboardEntry) -> Unit,
+) {
+    val title = clipboardEntry.name ?: sanitizeClipboardText(clipboardEntry.text ?: "", 120)
+    val letter = (clipboardEntry.name ?: clipboardEntry.text ?: "?").trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { onPaste(clipboardEntry) }
+    ) {
+        Row(modifier = Modifier.padding(start = 10.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(letter, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold, style = Typography.SmallMl)
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1.0f)) {
+                Text(
+                    title,
+                    style = Typography.SmallMl,
+                    fontWeight = if(clipboardEntry.name != null) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            IconButton(onClick = { onRename(clipboardEntry) }) {
+                Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.action_clipboard_manager_rename_pin), modifier = Modifier.size(18.dp))
+            }
+            IconButton(onClick = { onUnpin(clipboardEntry) }) {
+                Icon(painterResource(R.drawable.push_pin), contentDescription = stringResource(R.string.action_clipboard_manager_unpin_item), modifier = Modifier.size(18.dp))
+            }
+            IconButton(onClick = { onRemove(clipboardEntry) }) {
+                Icon(painterResource(R.drawable.close), contentDescription = stringResource(R.string.action_clipboard_manager_remove_item), modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+@Composable
+fun ClipboardEntryOrPinView(
+    modifier: Modifier,
+    asPin: Boolean,
+    onRename: (ClipboardEntry) -> Unit,
+    clipboardEntry: ClipboardEntry,
+    onPaste: (ClipboardEntry) -> Unit,
+    onRemove: (ClipboardEntry) -> Unit,
+    onPin: (ClipboardEntry) -> Unit,
+) {
+    if(asPin) {
+        PinnedEntryView(modifier, clipboardEntry, onPaste, onRename, onPin, onRemove)
+    } else {
+        ClipboardEntryView(modifier, clipboardEntry, onPaste, onRemove, onPin)
+    }
+}
 
 @Preview(showBackground = true)
 @Composable
@@ -625,15 +772,17 @@ class ClipboardHistoryManager(val context: Context, val coroutineScope: Lifecycl
                 if(isSensitive && !canSaveSensitive) return
 
                 if(text != null) {
-                    val isAlreadyPinned = clipboardHistory.firstOrNull {
+                    val existingPinned = clipboardHistory.firstOrNull {
                         (it.text != null && it.text == text) && it.pinned
-                    }?.pinned == true
+                    }
+                    val isAlreadyPinned = existingPinned != null
 
                     clipboardHistory.removeAll { it.text != null && it.text == text }
 
                     val newEntry = ClipboardEntry(
                         timestamp = timestamp,
                         pinned = isAlreadyPinned,
+                        name = existingPinned?.name,
                         text = text,
                         uri = null,
                         mimeTypes = mimeTypes
@@ -962,6 +1111,28 @@ ${if(clipboardFileSwap.exists()) { clipboardFileSwap.readText() } else { "File d
         saveClipboard()
     }
 
+    fun onRename(item: ClipboardEntry, newName: String?) {
+        val itemPos = clipboardHistory.indexOf(item)
+        if(itemPos < 0) return
+        clipboardHistory[itemPos] = item.copy(name = newName?.trim()?.ifBlank { null })
+        saveClipboard()
+    }
+
+    fun onAddPin(text: String, name: String? = null) {
+        if(text.isBlank()) return
+        val existing = clipboardHistory.firstOrNull { it.text == text }
+        clipboardHistory.removeAll { it.text != null && it.text == text }
+        clipboardHistory.add(ClipboardEntry(
+            timestamp = System.currentTimeMillis(),
+            pinned = true,
+            name = name?.trim()?.ifBlank { null } ?: existing?.name,
+            text = text,
+            uri = null,
+            mimeTypes = listOf("text/plain")
+        ))
+        saveClipboard()
+    }
+
     fun onRemove(item: ClipboardEntry) {
         // Clear the clipboard if the item being removed is the current one
         if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -1018,6 +1189,11 @@ val ClipboardHistoryAction = Action(
     windowImpl = { manager, persistent ->
         val searching = mutableStateOf(false)
         val searchText = mutableStateOf("")
+        val pinnedTab = mutableStateOf(false)
+        // Pinned editing: null = not editing; entry = renaming it; NEW_PIN_MARKER = adding new pin text
+        val editingEntry = mutableStateOf<ClipboardEntry?>(null)
+        val addingPin = mutableStateOf(false)
+        val editText = mutableStateOf("")
         val unlocked = !manager.isDeviceLocked()
         val clipboardHistoryManager = persistent as ClipboardHistoryManager
 
@@ -1030,6 +1206,35 @@ val ClipboardHistoryAction = Action(
 
             @Composable
             override fun WindowTitleBar(rowScope: RowScope): Unit = with(rowScope) {
+                if(editingEntry.value != null || addingPin.value) {
+                    val isNew = addingPin.value
+                    ActionHeaderSearch(editText, Modifier.weight(1.0f),
+                        placeholder = stringResource(
+                            if(isNew) R.string.action_clipboard_manager_new_pin_placeholder
+                            else R.string.action_clipboard_manager_rename_pin_placeholder
+                        ))
+                    IconButton(onClick = {
+                        editingEntry.value = null
+                        addingPin.value = false
+                        editText.value = ""
+                    }) {
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_clipboard_manager_cancel_action_button))
+                    }
+                    IconButton(onClick = {
+                        val entry = editingEntry.value
+                        if(isNew) {
+                            clipboardHistoryManager.onAddPin(editText.value)
+                        } else if(entry != null) {
+                            clipboardHistoryManager.onRename(entry, editText.value)
+                        }
+                        editingEntry.value = null
+                        addingPin.value = false
+                        editText.value = ""
+                    }) {
+                        Icon(Icons.Default.Check, contentDescription = stringResource(R.string.action_clipboard_manager_save_pin))
+                    }
+                    return
+                }
                 if(searching.value) {
                     ActionHeaderSearch(searchText, Modifier.weight(1.0f),
                         placeholder = stringResource(R.string.action_clipboard_manager_enter_your_search))
@@ -1190,10 +1395,28 @@ val ClipboardHistoryAction = Action(
                         }
 
                         val showPinnedOnTop = useDataStoreValue(ClipboardShowPinnedOnTop)
+
+                        ClipboardTabRow(
+                            pinnedTab = pinnedTab.value,
+                            clipCount = clipboardHistoryManager.clipboardHistory.count { !it.pinned },
+                            pinnedCount = clipboardHistoryManager.clipboardHistory.count { it.pinned },
+                            onSelect = { pinnedTab.value = it }
+                        )
+
+                        if(pinnedTab.value && !searching.value) {
+                            NewPinButton(onClick = {
+                                editingEntry.value = null
+                                editText.value = ""
+                                addingPin.value = true
+                            })
+                        }
                         val clipboardList = run {
                             val filtered = clipboardHistoryManager.clipboardHistory.filter {
+                                it.pinned == pinnedTab.value
+                            }.filter {
                                 !searching.value
                                         || it.text?.contains(searchQuery, ignoreCase = true) == true
+                                        || it.name?.contains(searchQuery, ignoreCase = true) == true
                                         || it.mimeTypes.any { mime ->
                                     mime.contains(
                                         searchQuery,
@@ -1210,6 +1433,22 @@ val ClipboardHistoryAction = Action(
                             sorted
                         }
 
+                        if(clipboardList.isEmpty() && !searching.value) {
+                            Text(
+                                stringResource(
+                                    if(pinnedTab.value) R.string.action_clipboard_manager_no_pins
+                                    else R.string.action_clipboard_manager_no_clips_tab
+                                ),
+                                style = Typography.Body.Medium.copy(fontStyle = FontStyle.Italic),
+                                color = MaterialTheme.colorScheme.outline,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .padding(16.dp)
+                                    .fillMaxWidth()
+                            )
+                            return
+                        }
+
                         if(clipboardList.isEmpty() && searching.value && searchQuery.isNotEmpty() && clipboardHistoryManager.clipboardHistory.isNotEmpty()) {
                             Text(
                                 stringResource(R.string.action_clipboard_manager_no_clips_found),
@@ -1224,7 +1463,7 @@ val ClipboardHistoryAction = Action(
                         }
 
                         val useSingleColumn = useDataStoreValue(ClipboardSingleColumn)
-                        val columns = if(useSingleColumn) {
+                        val columns = if(useSingleColumn || pinnedTab.value) {
                             StaggeredGridCells.Fixed(1)
                         } else {
                             StaggeredGridCells.Adaptive(140.dp)
@@ -1253,8 +1492,15 @@ val ClipboardHistoryAction = Action(
                             }) { r_i ->
                                 val i = clipboardList.size - r_i - 1
                                 val entry = clipboardList[i]
-                                ClipboardEntryView(
+                                val onRenameEntry: (ClipboardEntry) -> Unit = {
+                                    addingPin.value = false
+                                    editText.value = it.name ?: ""
+                                    editingEntry.value = it
+                                }
+                                ClipboardEntryOrPinView(
                                     modifier = Modifier.animateItem(),
+                                    asPin = pinnedTab.value && entry.text != null,
+                                    onRename = onRenameEntry,
                                     clipboardEntry = entry, onPaste = {
                                         if(it.text != null) {
                                             manager.typeText(it.text)

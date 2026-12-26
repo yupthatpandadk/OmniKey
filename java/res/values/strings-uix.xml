@@ -71,6 +71,16 @@
     <string name="action_clipboard_manager_clear_unpinned_items_button">Clear</string>
     <string name="action_clipboard_manager_clear_clipboard">Clear clipboard</string>
     <string name="action_clipboard_manager_search">Search clipboard&#8230;</string>
+    <!-- Modification: Pinned tab -->
+    <string name="action_clipboard_manager_tab_clipboard">Clipboard</string>
+    <string name="action_clipboard_manager_tab_pinned">Pinned</string>
+    <string name="action_clipboard_manager_new_pin">New pin</string>
+    <string name="action_clipboard_manager_new_pin_placeholder">Text to pin&#8230;</string>
+    <string name="action_clipboard_manager_rename_pin">Rename</string>
+    <string name="action_clipboard_manager_rename_pin_placeholder">Name (leave empty to show text)&#8230;</string>
+    <string name="action_clipboard_manager_save_pin">Save</string>
+    <string name="action_clipboard_manager_no_pins">No pinned items yet. Pin a clip or tap New pin.</string>
+    <string name="action_clipboard_manager_no_clips_tab">Nothing copied yet.</string>
     <string name="action_clipboard_manager_enter_your_search">Enter a search term…</string>
     <string name="action_clipboard_manager_no_clips_found">No results found</string>
     <string name="action_clipboard_manager_error_device_locked_title">Device Locked</string>

@@ -1,7 +1,12 @@
 > **Notice:** This repository is a copy of [FUTO Keyboard](https://github.com/futo-org/android-keyboard) by FUTO Holdings, Inc.,
 > shared free of charge for non-commercial use under the [FUTO Source First License 1.1](LICENSE.md).
-> The keyboard source is unmodified; this copy only adds a GitHub Actions workflow (`.github/workflows/build.yml`)
-> that builds the APK and attaches it to the "latest" release. All licensing and copyright notices are kept as provided by FUTO.
+> **This copy has been modified.** Changes from the original:
+> - Clipboard: separate **Clipboard** and **Pinned** tabs, pinned items can be given a name (only the name is shown,
+>   tapping still pastes the full text), rename/unpin/remove buttons, and a "New pin" button
+>   (`java/src/org/futo/inputmethod/latin/uix/actions/clipboard/ClipboardHistoryAction.kt`, `java/res/values/strings-uix.xml`).
+> - A GitHub Actions workflow (`.github/workflows/build.yml`) that builds the APK and attaches it to the "latest" release.
+>
+> All licensing and copyright notices are kept as provided by FUTO. This modified version is not endorsed by FUTO.
 
 # FUTO Keyboard
 
