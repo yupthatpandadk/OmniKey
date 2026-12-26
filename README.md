@@ -1,79 +1,69 @@
-# ⌨️ OmniKey — all-in-one phone keyboard
+> **Notice:** This repository is a copy of [FUTO Keyboard](https://github.com/futo-org/android-keyboard) by FUTO Holdings, Inc.,
+> shared free of charge for non-commercial use under the [FUTO Source First License 1.1](LICENSE.md).
+> The keyboard source is unmodified; this copy only adds a GitHub Actions workflow (`.github/workflows/build.yml`)
+> that builds the APK and attaches it to the "latest" release. All licensing and copyright notices are kept as provided by FUTO.
 
-One keyboard for Android and iPhone with typing, emoji, GIFs, stickers, clipboard, pins, AI writing and translation.
+# FUTO Keyboard
 
-| | Android | iPhone |
-|---|---|---|
-| Typing: autocorrect, suggestions, learns your words | ✅ | ✅ (uses Apple's spell checker too) |
-| Swipe typing | ✅ | ✅ |
-| English + Danish layouts (æ ø å), long-press accents, number row | ✅ | ✅ |
-| Space-bar cursor slide, double-space full stop, auto-caps, caps lock | ✅ | ✅ |
-| Emoji with search and recents | ✅ | ✅ |
-| GIFs & stickers (GIPHY), your own stickers | ✅ sent straight into the chat | ✅ copied, then you paste |
-| 📌 Pin GIFs/stickers | ✅ | ✅ |
-| Clipboard history + 📌 pinned texts (snippets) | ✅ | ✅ (needs Full Access) |
-| Tools: cursor pad, select, copy/cut/paste, undo/redo, one-handed mode | ✅ | ✅ (iOS can't select text from a keyboard) |
-| ✨ AI: fix grammar, rewrite, formal, casual, shorter, longer, add emoji, reply, ask anything | ✅ | ✅ |
-| 🌐 Translate into 17 languages | ✅ | ✅ |
-| 10 themes + custom colours + your own background photo | ✅ | ✅ |
-| Keyboard height, haptics, key sound | ✅ | ✅ |
+The goal is to make a good modern keyboard that stays offline and doesn't spy on you. This keyboard is a fork of [LatinIME, The Android Open-Source Keyboard](https://android.googlesource.com/platform/packages/inputmethods/LatinIME), with significant changes made to it.
 
-AI runs on **your own Ollama server** (or any OpenAI-compatible API). Nothing is sent anywhere until you enter a server address.
+Check out the [FUTO Keyboard website](https://keyboard.futo.tech/) for downloads and more information.
 
-## Layout
+The code is licensed under the [FUTO Source First License 1.1](LICENSE.md).
+
+## Nightly builds
+
+Usually, a build close to the current master is available at [https://dl.keyboard.futo.org/nightly.apk](https://dl.keyboard.futo.org/nightly.apk). Read more about it here: https://docs.keyboard.futo.tech/improvements/nightly
+
+The "Check for updates manually" button in the nightly build will check against the latest nightly, allowing you to get updated this way. It's recommended to check it once immediately after first installation in case an older version got downloaded due to CDN cache.
+
+## Issue tracking and contributing
+
+Please check the GitHub repository to report issues: [https://github.com/futo-org/android-keyboard/](https://github.com/futo-org/android-keyboard/)
+
+The source code is hosted on our [internal GitLab](https://gitlab.futo.org/keyboard/latinime) and mirrored to [GitHub](https://github.com/futo-org/android-keyboard/). As registration is closed on our internal GitLab, we use GitHub instead for issues and pull requests.
+
+If you want to help translate the app, please do so via our Pontoon instance: https://i18n-keyboard.futo.org/
+
+Due to custom license, pull requests to this repository require signing a [CLA](https://cla.futo.org/) which you can do after opening a PR. Contributions to the [layouts repo](https://github.com/futo-org/futo-keyboard-layouts) don't require CLA as they're Apache-2.0
+
+Please do not submit AI-generated pull requests, as these tend to make the codebase more difficult to understand. Pull requests made with clear heavy use of AI may be closed without comment. Please also avoid using AI to write issues, and try to explain it in your own words instead.
+
+## Layouts
+
+If you want to contribute layouts, check out the [layouts repo](https://github.com/futo-org/futo-keyboard-layouts).
+
+## Building
+
+When cloning the repository, you must perform a recursive clone to fetch all dependencies:
+```
+git clone --recursive https://gitlab.futo.org/keyboard/latinime.git
+```
+
+If you forgot to specify recursive clone, use this to fetch submodules:
+```
+git submodule update --init --recursive
+```
+
+You can then open the project in Android Studio and build it that way, or use gradle commands:
+```
+./gradlew assembleUnstableDebug
+./gradlew assembleStableRelease
+```
+
+## APK signing
+
+For official FUTO Keyboard versions, you can verify the APK's signing key fingerprint for integrity.
 
 ```
-android/   Kotlin keyboard (InputMethodService) + settings app
-ios/       Swift keyboard extension + SwiftUI settings app (XcodeGen project)
-tools/     scripts that rebuild the word lists and emoji data
-.github/   CI that builds the Android APK and checks the iOS build
+Signing key fingerprint for all versions except Google Play:
+
+MD5: 3A:BB:71:C6:BB:E4:92:27:B1:E3:5D:81:01:48:6A:B0
+SHA1: 5D:15:B3:6E:C9:6A:96:28:41:09:DD:62:93:0D:9C:39:9F:5F:06:43
+SHA-256: 74:3F:AD:58:64:AB:C4:26:50:0B:2D:C2:C4:7C:8A:D3:24:CB:CD:16:03:3F:80:16:99:48:41:35:63:74:F9:95
+
 ```
 
-## Android
+## Maven repository
 
-1. Open `android/` in Android Studio (or run `./gradlew assembleDebug`).
-2. Install the app and open **OmniKey**.
-3. Tap **1. Turn on**, enable OmniKey, then **2. Choose OmniKey**.
-
-Every push builds a debug APK in GitHub Actions → *Build* → artifact **OmniKey-android-debug**.
-
-### GitHub secrets (Settings → Secrets and variables → Actions)
-
-| Secret | What it is |
-|---|---|
-| `ANDROID_KEYSTORE_BASE64` | Signing key (base64 of `omnikey-release.jks`). Same key every build, so updates install over the old app |
-| `ANDROID_KEYSTORE_PASSWORD` | Password for the signing key |
-| `ANDROID_KEY_ALIAS` | `omnikey` (optional) |
-| `GIPHY_API_KEY` | Built-in GIPHY key, so GIFs work without typing it in settings |
-| `OLLAMA_URL` | Built-in AI server, e.g. your Ollama address |
-| `OLLAMA_API_KEY` | Built-in AI key, if your server needs one (optional) |
-
-Keys typed in the app's settings always win over the built-in ones. Values built into the APK can be read by anyone who has the APK file, so only share the APK with people you trust.
-
-## iPhone
-
-1. On a Mac: `brew install xcodegen`, then `cd ios && xcodegen generate`.
-2. Open `OmniKey.xcodeproj`, set your Team on both targets.
-3. If you change the bundle ids, also change the App Group `group.com.omnikey.app` in `Shared/SharedSettings.swift` and both `.entitlements` files.
-4. Run on your phone, then Settings → General → Keyboard → Keyboards → Add New Keyboard → OmniKey → **Allow Full Access**.
-
-iOS rules to know: keyboards can't insert pictures (GIFs/stickers are copied for you to paste), and AI, GIFs, clipboard history and haptics need Full Access.
-
-## Setting up AI (Ollama)
-
-In OmniKey settings → AI:
-- **Server address:** `http://<your-server-ip>:11434`
-- **Model:** for example `llama3.1`, `qwen2.5` or `gemma2`
-- Tap **Test AI connection**.
-
-Make Ollama listen on the network (`OLLAMA_HOST=0.0.0.0`) and open port 11434 only to networks you trust. For use outside home, put it behind HTTPS (a reverse proxy) or a VPN such as Tailscale.
-
-## GIFs
-
-Get a free API key at developers.giphy.com and paste it in settings → GIFs.
-
-## Word lists
-
-- English: ~123,000 words, Danish: ~90,000 words, ranked by how often they are used.
-- Frequencies come from [FrequencyWords](https://github.com/hermitdave/FrequencyWords) by Hermit Dave (OpenSubtitles 2018), licensed [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). English spelling coverage is topped up from the Hunspell en_US dictionary.
-- Rebuild with `python3 tools/gen_words.py [path/to/FrequencyWords/content/2018]`.
+We have our own maven repository for a few customized dependencies and libraries. The source code for each one is available on our [Forgejo](https://code.futo.org/keyboard/-/packages)

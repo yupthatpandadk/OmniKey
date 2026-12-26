@@ -1,6 +1,0 @@
-<resources>
-    <string name="app_name">OmniKey</string>
-    <string name="ime_name">OmniKey Keyboard</string>
-    <string name="subtype_en">English</string>
-    <string name="subtype_da">Dansk</string>
-</resources>
